@@ -1195,8 +1195,8 @@
         <summary>¿Cómo se calcula el saldo? (click para ver)</summary>
         <div class="note" style="margin:8px 0 0; line-height:1.55;">
           • <b>Ciclo vacacional</b>: del 1° de octubre al 30 de abril del año siguiente (ej. 2026/27 = 01/10/2026 → 30/04/2027). Cada solicitud pertenece al ciclo de su fecha "desde" (si cae entre mayo y septiembre se imputa al ciclo que terminó en abril y queda con observación).<br>
-          • <b>2025/26 (ciclo base)</b>: sale del Excel de pendientes importado (Corresponde, Tomados y Pendiente de cada persona). Si alguien no está en ese Excel se toma lo que le corresponde por antigüedad, marcado "sin historial".<br>
-          • <b>Ciclos siguientes</b>: lo que corresponde por antigüedad al 31/12 del año en que empieza el ciclo (LCT art. 150: hasta 5 años 14 días, hasta 10 años 21, hasta 20 años 28, más de 20 años 35; con menos de 6 meses, 1 día cada 20 trabajados, aprox.). Se puede corregir a mano por persona ("editar").<br>
+          • <b>2025/26 (ciclo base)</b>: lo que corresponde se calcula por antigüedad al 31/12/2025, como los demás ciclos; del Excel de pendientes importado se toman los días ya <b>tomados</b> (el pendiente se ajusta por la diferencia). Si alguien no está en ese Excel se toma lo que le corresponde por antigüedad, marcado "sin historial".<br>
+          • <b>Ciclos siguientes</b>: lo que corresponde por antigüedad al 31/12 del año en que empieza el ciclo (LCT art. 150: de 6 meses a 5 años 14 días, más de 5 y hasta 10 años 21, más de 10 y hasta 20 años 28, más de 20 años 35; con menos de 6 meses, 1 día cada 20 trabajados, aprox.). Se puede corregir a mano por persona ("editar").<br>
           • <b>Corregir pendiente (solo administradores)</b>: en ciclos anteriores se pueden cambiar los días pendientes de una persona ("corregir pend." acá, o "corregir" en Solicitudes y en Cargar solicitud). Es el pendiente de ese ciclo <b>antes</b> de las solicitudes cargadas en el panel; queda marcado con * y en el registro de cambios. Dejarlo vacío vuelve al valor del Excel / cálculo.<br>
           • <b>Pendiente anterior (arrastre)</b>: lo que quedó sin usar de los ciclos anteriores. <b>No se pierde solo</b>: sigue figurando hasta que se use con solicitudes o un administrador lo dé de baja ("dar de baja", con motivo; queda en el registro y se puede deshacer).<br>
           • <b>Orden de uso</b>: cada solicitud descuenta primero los días del ciclo más viejo con saldo y después los del ciclo actual. Disponible del ciclo = pendiente anterior + corresponde del ciclo. Restante = disponible − asignado.<br>
@@ -4741,6 +4741,34 @@ function antiguedadDesde(iso){
   return Math.max(0, y);
 }
 const esBaja = p => !!p.baja;
+// ---- Vacaciones LCT art. 150: antigüedad al 31/12 del año en que empieza el ciclo ----
+// ciclo vacacional actual (1/10 → 30/4; de mayo a septiembre ya se cuenta el ciclo que viene)
+const cicloVacHoy = () => { const t = new Date(), m = t.getMonth()+1, y = t.getFullYear(); return m>=10 ? y : (m<=4 ? y-1 : y); };
+function vacLeyAl3112(ingreso, ciclo){
+  if(!ingreso) return null;
+  const [iy, im, id] = String(ingreso).slice(0,10).split('-').map(Number);
+  if(!iy || !im || !id) return null;
+  const y = Number(ciclo), DIA = 86400000, ref = Date.UTC(y, 11, 31), ing = Date.UTC(iy, im-1, id);
+  if(ing > ref) return {anios:0, menos6:true, dias:0, diasTrab:0};
+  // día en que completa n meses de antigüedad (ingreso 01/07 → 6 meses el 31/12; 5 años el 30/06)
+  const completa = n => Date.UTC(iy, im-1+n, id) - DIA;
+  const diasTrab = Math.round((ref - ing)/DIA) + 1;          // días corridos desde el ingreso, inclusive
+  const menos6 = completa(6) > ref;
+  let anios = 0; while(completa((anios+1)*12) <= ref) anios++; // años completos al 31/12
+  const excede = completa(anios*12) < ref;                    // "más de N años": pasó al menos un día
+  const b = (anios > 0 && !excede) ? anios - 1 : anios;       // con 5 años justos son 14 (no excede de 5)
+  const dias = menos6 ? Math.floor(diasTrab*5/7/20) : (b<5 ? 14 : b<10 ? 21 : b<20 ? 28 : 35);
+  return {anios, menos6, dias, diasTrab};
+}
+// 2025/26: personas a las que RRHH ya les había corregido el saldo → se mantiene lo del Excel y sus correcciones
+// (Marchionno, Rodríguez Juárez, Barrios, Buitrago, Berardinelli — pedido de Carla 12/11/2026)
+const VAC_BASE_RESPETAR = new Set(['SPT-145','SPT-164','SPT-167','SPL-5','SPT-14']);
+// antigüedad y días de vacaciones para mostrar (ciclo actual); sin fecha de ingreso, lo del listado
+function antigVac(p){
+  const y = cicloVacHoy(), L = p && p.ingreso ? vacLeyAl3112(p.ingreso, y) : null;
+  if(!L) return {anios:p.antig==null?null:p.antig, dias:p.diasVac==null?null:p.diasVac, ciclo:y, ley:false};
+  return {anios:L.anios, dias:L.dias, ciclo:y, ley:true, menos6:L.menos6};
+}
 
 // Los talles de la planilla de solicitud 2025 vienen cargados de fábrica en el listado base. Si el listado ya
 // estaba guardado en la base compartida sin talles, se completan los que nunca se tocaron (y si quien abre
@@ -4926,7 +4954,7 @@ function renderPersonal(){
       <td class="num mono">${p.legajo==null?'—':p.legajo}</td><td class="name" data-pficha="${p.id}" title="Ver la ficha completa">${escHtml(p.nombre)}</td><td>${empCell}</td>
       <td>${escHtml(p.sector)}</td><td>${modCell}</td><td>${escHtml(p.gerencia||'')}</td><td>${escHtml(p.turno||'')}</td>
       <td>${escHtml(p.categoria||'')}</td><td style="font-size:12px; white-space:nowrap" title="${escHtml(orgTit(orgAutoriza(p.id)))}">${escHtml(orgCorto(orgAutoriza(p.id)))||'<span class="muted">—</span>'}${orgTieneExcepcion(p.id)?' <span title="Asignado a mano (no por sector)" style="color:var(--amber)">✎</span>':''}</td><td class="mono">${fmtFechaISO(p.ingreso)}</td>
-      <td class="num">${p.antig==null?'':p.antig}</td><td class="num">${p.diasVac==null?'':p.diasVac}</td>
+      ${(()=>{ const v = antigVac(p), tip = v.ley ? `Al 31/12/${v.ciclo} (ciclo ${v.ciclo}/${String(v.ciclo+1).slice(2)})${v.menos6?' · menos de 6 meses: 1 día cada 20 trabajados':''}` : 'Sin fecha de ingreso: dato del listado'; return `<td class="num" title="${escHtml(tip)}">${v.anios==null?'':v.anios}</td><td class="num" title="${escHtml(tip)}">${v.dias==null?'':v.dias}</td>`; })()}
       ${PERS_VIEW.estado!=='activos' ? `<td style="white-space:normal; font-size:12px;">${escHtml(textoBaja(p))}</td>` : ''}
       ${acciones}</tr>`;
   });
@@ -4948,7 +4976,7 @@ function renderPersonal(){
 function exportarPersonal(){
   const rows = personalOrdenado(personalVisible());
   const aoa = [['Legajo','Apellido y nombre','Empresa','Sector','Modalidad de liquidación','Gerencia','Turno','Categoría','Jefe directo','Ingreso','Antigüedad','Días de vacaciones','Estado','Fecha de baja','Motivo de baja']];
-  rows.forEach(p=>aoa.push([p.legajo==null?'':p.legajo,p.nombre,p.empresa,p.sector,p.modalidad,p.gerencia||'',p.turno||'',p.categoria||'',orgAutoriza(p.id),fmtFechaISO(p.ingreso),p.antig==null?'':p.antig,p.diasVac==null?'':p.diasVac,
+  rows.forEach(p=>aoa.push([p.legajo==null?'':p.legajo,p.nombre,p.empresa,p.sector,p.modalidad,p.gerencia||'',p.turno||'',p.categoria||'',orgAutoriza(p.id),fmtFechaISO(p.ingreso),antigVac(p).anios==null?'':antigVac(p).anios,antigVac(p).dias==null?'':antigVac(p).dias,
     p.baja?'Baja':'Activo', p.baja?fmtFechaISO(p.baja.fecha):'', p.baja?[p.baja.motivo,p.baja.detalle].filter(Boolean).join(' — '):'']));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Personal');
@@ -5863,7 +5891,7 @@ async function abrirFicha(id){
     return `<div class="ficha-camp"><b>${escHtml(c.nombre)}</b> ${e.estado!=='sin'?`<span class="ropa-est ${e.estado}">${ETQ[e.estado]}</span>`:''}${cuerpo}</div>`;
   }).join('') || '<div class="ficha-vacio">Todavía no hay campañas de entrega.</div>';
   const vacHtml = Vac.resumenFicha(p, rv.ok ? rv.valor : null) +
-    (solics.length ? `<ul>${solics.map(s=>`<li ${s.cancelada?'style="opacity:.55"':''}>${s.cancelada?'<s>':''}${fmtCorta(s.desde)} al ${fmtCorta(s.hasta)} (${s.dias} días)${s.cancelada?'</s> · cancelada':(s.autorizo?` · autorizó ${escHtml(s.autorizo.nombre)}`:('autorizo' in s?' · falta autorizar':''))}${s.alertaFecha?' ⚠ no inicia en lunes hábil':''}${s.obs?' — '+escHtml(s.obs):''}</li>`).join('')}</ul>` : '<div class="ficha-vacio">Sin solicitudes de vacaciones cargadas en el panel.</div>');
+    (solics.length ? `<ul>${solics.map(s=>`<li ${s.cancelada?'style="opacity:.55"':''}>${s.cancelada?'<s>':''}${fmtCorta(s.desde)} al ${fmtCorta(s.hasta)} (${s.dias} días)${s.cancelada?(s.cancelada.rechazo?'</s> · rechazada':'</s> · cancelada'):(s.autorizo?` · autorizó ${escHtml(s.autorizo.nombre)}`:('autorizo' in s?' · falta autorizar':''))}${s.alertaFecha?' ⚠ no inicia en lunes hábil':''}${s.obs?' — '+escHtml(s.obs):''}</li>`).join('')}</ul>` : '<div class="ficha-vacio">Sin solicitudes de vacaciones cargadas en el panel.</div>');
 
   $('fichaCuerpo').innerHTML = `
     ${p.baja ? `<div class="usr-aviso">⚠ Dado de baja: ${escHtml(textoBaja(p))}</div>` : ''}
@@ -5872,7 +5900,7 @@ async function abrirFicha(id){
       ${dato('Gerencia', p.gerencia)}${dato('Categoría', p.categoria)}${dato('Turno', p.turno)}
       ${dato('Jefe directo (autoriza vacaciones)', orgTit(orgAutoriza(p.id)) + (orgTieneExcepcion(p.id) ? ' (asignado a mano)' : ''))}
       ${(()=>{ const n = PERSONAL.filter(x=>!esBaja(x) && orgCadena(x.id).includes(p.id)).length; return n ? dato('Personas a cargo', `${n} (${PERSONAL.filter(x=>!esBaja(x) && orgJefeDe(x.id)===p.id).length} directas)`) : ''; })()}
-      ${dato('Fecha de ingreso', fmtFechaISO(p.ingreso))}${dato('Antigüedad', p.antig==null?'':`${p.antig} año${p.antig===1?'':'s'}`)}${dato('Días de vacaciones que le corresponden', p.diasVac)}
+      ${dato('Fecha de ingreso', fmtFechaISO(p.ingreso))}${(()=>{ const v = antigVac(p); return dato('Antigüedad' + (v.ley?` al 31/12/${v.ciclo}`:''), v.anios==null?'':`${v.anios} año${v.anios===1?'':'s'}`) + dato('Días de vacaciones que le corresponden' + (v.ley?` (ciclo ${v.ciclo}/${String(v.ciclo+1).slice(2)})`:''), v.dias==null?'':v.dias); })()}
     </div></div>
     ${puede('datosVer') ? htmlDatosFicha(p) : ''}
     <div class="ficha-sec"><h4>Talles de ropa</h4>
@@ -5946,12 +5974,8 @@ const Vac = (function(){
   function corrLegal(p, y){
     if(!p.ingreso) return {dias:Number(p.diasVac)||0, origen:'listado'};
     const L = diasLegales(p.ingreso, y);
-    if(L.menos6){
-      const ing = parseISO(p.ingreso), ref = new Date(y,11,31);
-      const dd = ing > ref ? 0 : Math.round((ref-ing)/86400000)+1;
-      return {dias: Math.floor(dd*5/7/20), origen:'prop'};
-    }
-    return {dias:L.dias, origen:'ley'};
+    if(!L) return {dias:Number(p.diasVac)||0, origen:'listado'};
+    return {dias:L.dias, origen: L.menos6 ? 'prop' : 'ley'};
   }
   // Calcula el saldo de una persona en todos los ciclos. sols = solicitudes (se ignoran canceladas).
   function calcSaldo(p, sols, ajs, man, hastaCiclo, pm){
@@ -5963,13 +5987,20 @@ const Vac = (function(){
     for(let y=CICLO_BASE; y<=maxC; y++){
       const m = man && man[y] && man[y][pid];
       let corr, previo = 0, origen, ini;
-      if(y===CICLO_BASE && p.vac){ corr = Number(p.vac.corr)||0; previo = Number(p.vac.tom)||0; ini = Number(p.vac.pend)||0; origen = 'excel'; }
+      let corrExcel = null;
+      if(y===CICLO_BASE && p.vac){
+        corrExcel = Number(p.vac.corr)||0; previo = Number(p.vac.tom)||0;
+        if(m!=null && m!==''){ corr = Number(m)||0; origen = 'manual'; }
+        else if(p.ingreso && !(VAC_BASE_RESPETAR.has(pid) || (pm && pm[y] && pm[y][pid]!=null && pm[y][pid]!=='') || (ajs||[]).some(a=>a.pid===pid && Number(a.ciclo)===y))){ const c = corrLegal(p, y); corr = c.dias; origen = c.origen; }   // si ya tenía correcciones en el 2025/26, se respeta lo anterior
+        else { corr = corrExcel; origen = 'excel'; }
+        ini = (Number(p.vac.pend)||0) + (corr - corrExcel);
+      }
       else if(m!=null && m!==''){ corr = Number(m)||0; ini = corr; origen = 'manual'; }
       else { const c = corrLegal(p, y); corr = c.dias; ini = corr; origen = c.origen; }
       const pmv = pm && pm[y] && pm[y][pid], iniOrig = ini, pendMan = (pmv!=null && pmv!=='');
       if(pendMan) ini = Number(pmv)||0;
       const canc = (ajs||[]).filter(a=>a.pid===pid && Number(a.ciclo)===y).reduce((t,a)=>t+Number(a.dias||0),0);
-      C[y] = { corr, previo, canc, usado:0, ini: ini-canc, iniOrig, pendMan, origen, sinHist: (y===CICLO_BASE && !pendMan) ? !(p.vac && !p.vac.sinHist) : false };
+      C[y] = { corr, corrExcel, previo, canc, usado:0, ini: ini-canc, iniOrig, pendMan, origen, sinHist: (y===CICLO_BASE && !pendMan) ? !(p.vac && !p.vac.sinHist) : false };
       disp[y] = ini - canc;
     }
     const snap = y => { if(inicio[y]!=null) return; let a = 0; for(let k=CICLO_BASE;k<y;k++) a += Math.max(0, disp[k]); inicio[y] = a; };
@@ -6025,14 +6056,7 @@ const Vac = (function(){
 
   // ---- validaciones según período (LCT art. 150/151/154) ----
   // días que corresponden por antigüedad al 31/12 del año en que empieza el ciclo
-  function diasLegales(ingreso, ciclo){
-    if(!ingreso) return null;
-    const ing = parseISO(ingreso), ref = new Date((ciclo==null ? CICLO : ciclo), 11, 31);
-    if(ing > ref) return {dias:0, anios:0, menos6:true};
-    let a = ref.getFullYear() - ing.getFullYear(); if(ref.getMonth() < ing.getMonth() || (ref.getMonth()===ing.getMonth() && ref.getDate() < ing.getDate())) a--;
-    const menos6 = (ref - ing) < 182*86400000;
-    return {anios:a, menos6, dias: a<5 ? 14 : a<10 ? 21 : a<20 ? 28 : 35};
-  }
+  function diasLegales(ingreso, ciclo){ return vacLeyAl3112(ingreso, ciclo==null ? CICLO : ciclo); }
   const maxSimultaneo = () => { const el = $('vacThreshold'); const n = Number(el && el.value); return isNaN(n) ? 1 : n; };
   const seCruzan = (a,b) => a.desde <= b.hasta && b.desde <= a.hasta;
   // s puede ser una solicitud guardada o una nueva (sin id todavía); lista = solicitudes contra las que comparar
@@ -6218,7 +6242,7 @@ const Vac = (function(){
   function botonesSol(it){
     if(it.cancelada) return esAdmin() ? `<button class="btn secondary small" data-vacreact="${it.id}">Reactivar</button> <button class="btn danger small" data-vacdel="${it.id}">Eliminar</button>` : '';
     let h = '';
-    if(orgPuedeAutorizar(it.pid)) h += it.autorizo ? `<button class="btn secondary small" data-vacdesaut="${it.id}">Quitar autorización</button> ` : `<button class="btn small" data-vacaut="${it.id}">Autorizar</button> `;
+    if(orgPuedeAutorizar(it.pid)) h += it.autorizo ? `<button class="btn secondary small" data-vacdesaut="${it.id}">Quitar autorización</button> ` : `<button class="btn small" data-vacaut="${it.id}">Autorizar</button> <button class="btn danger small" data-vacrech="${it.id}" title="Rechazar el pedido: se avisa al empleado con el motivo">Rechazar</button> `;
     h += `<button class="btn secondary small" data-vacform="${it.id}" title="Imprimir el formulario para firmar">📄 Formulario</button> `;
     if(canEdit()) h += it.firmado ? `<button class="btn secondary small" data-vacfirma="${it.id}" title="Firmado: ${escHtml(it.firmado.por)} · ${fmtDisplay(String(it.firmado.fecha).slice(0,10))}" style="color:var(--good)">✓ Firmado</button> ` : `<button class="btn secondary small" data-vacfirma="${it.id}">Marcar firmado</button> `;
     if(canEdit()) h += `<button class="btn secondary small" data-vacper="${it.id}" title="Elegir de qué ciclo descuenta los días">Período${tieneCicloFijo(it)?' '+cicloLbl(Number(it.ciclo)):''}</button> `;
@@ -6326,7 +6350,7 @@ const Vac = (function(){
     wrap.innerHTML = `<table><thead><tr><th>Desde</th><th>Hasta</th><th>Días</th><th>Autorización</th><th>Obs.</th><th></th></tr></thead><tbody>` +
       items.map(it=>{
         if(it.cancelada) return `<tr style="opacity:.55"><td class="mono"><s>${fmtDisplay(it.desde)}</s></td><td class="mono"><s>${fmtDisplay(it.hasta)}</s></td><td class="mono">${it.dias}</td>
-          <td><span class="vac-est sinreg" title="${escHtml(`Cancelada por ${it.cancelada.por||''} el ${fmtDisplay((it.cancelada.fecha||'').slice(0,10)||it.desde)}${it.cancelada.motivo?' — '+it.cancelada.motivo:''}`)}">Cancelada</span></td><td>${escHtml(it.obs||'')}</td><td style="white-space:nowrap">${botonesSol(it)}</td></tr>`;
+          <td><span class="vac-est sinreg" title="${escHtml(`Cancelada por ${it.cancelada.por||''} el ${fmtDisplay((it.cancelada.fecha||'').slice(0,10)||it.desde)}${it.cancelada.motivo?' — '+it.cancelada.motivo:''}`)}">${it.cancelada.rechazo?'Rechazada':'Cancelada'}</span></td><td>${escHtml(it.obs||'')}</td><td style="white-space:nowrap">${botonesSol(it)}</td></tr>`;
         const x = estadoSol(it);
         return `<tr><td class="mono">${fmtDisplay(it.desde)}${x.al.length?`<span class="warn-badge" title="${escHtml(x.al.join(' · '))}">⚠</span>`:''}</td>
         <td class="mono">${fmtDisplay(it.hasta)}</td><td class="mono" title="${escHtml(txtImput(it))}">${it.dias}<span class="note" style="display:block;font-size:10px;">${cicloLbl(cicloSol(it))}${tieneCicloFijo(it)?' (elegido)':''}${it.fraccion?' · fraccionada':''}</span></td><td>${chipEstado(it)}</td><td>${escHtml(it.obs||'')}</td>
@@ -6375,6 +6399,19 @@ const Vac = (function(){
     if(ok) registrarCambio('Vacaciones', 'Solicitud autorizada', `${e0.nombre} · ${fmtDisplay(s0.desde)} a ${fmtDisplay(s0.hasta)}${al.length?' · obs: '+al.join(' / '):''}${obsJ?' · '+obsJ:''}`);
     if(ok && !silencioso){ render(); if(confirm('Vacaciones autorizadas. ¿Imprimir el formulario para que lo firme?')) imprimirFormulario(id); }
     return ok;
+  }
+  async function rechazar(id){
+    const s0 = solicitudes.find(s=>s.id===id); if(!s0 || !puedeAutorizar()) return;
+    const e0 = empById(s0.pid); if(!e0){ alert('Esa persona no está dentro de tu alcance.'); return; }
+    if(!orgPuedeAutorizar(s0.pid)){ alert(orgMotivoNoAutoriza(s0.pid)); return; }
+    if(s0.autorizo){ alert('Ya está autorizada: primero quitá la autorización.'); return; }
+    let motivo = '';
+    while(!motivo){
+      const r = prompt(`Rechazar las vacaciones de ${e0.nombre} (${fmtDisplay(s0.desde)} a ${fmtDisplay(s0.hasta)}, ${s0.dias} días).\n\nMotivo (obligatorio${s0.solRef?'; le llega al empleado en Mi Spotsline':''}):`);
+      if(r===null) return; motivo = r.trim();
+    }
+    const ok = await mutar(d=>{ const s = d.solicitudes.find(x=>x.id===id); if(s && !s.autorizo && !s.cancelada) s.cancelada = { por:ACCESO.usuario.nombre, fecha:new Date().toISOString(), motivo:'Rechazada por el jefe: ' + motivo, rechazo:true, nota:motivo }; });
+    if(ok){ registrarCambio('Vacaciones', 'Solicitud rechazada', `${e0.nombre} · ${fmtDisplay(s0.desde)} a ${fmtDisplay(s0.hasta)} · ${motivo}`); render(); }
   }
   async function quitarAutorizacion(id){
     const s0 = solicitudes.find(s=>s.id===id); if(!s0 || !puedeAutorizar()) return;
@@ -6448,10 +6485,10 @@ const Vac = (function(){
         const asignado = e.asignado, rest = e.restante;
         const sc = rest>0 ? 'status-warn' : (rest===0 ? 'status-ok' : 'status-over');
         const ft = items.length ? items.map(it=>{ if(!it.cancelada) visiblesIds.add(it.id);
-            return `<div class="vac-sol-linea ${it.cancelada?'cancelada':''}">${selMode && !it.cancelada?`<input type="checkbox" data-vacsel="${it.id}" ${VAC_VIEW.sel.has(it.id)?'checked':''}>`:''}<span class="mono" title="${escHtml(it.cancelada?'':txtImput(it))}">${fmtDisplay(it.desde)}–${fmtDisplay(it.hasta)} (${it.dias}d)</span> ${it.cancelada?'<span class="vac-est sinreg">Cancelada</span>':chipEstado(it)} ${botonesSol(it)}</div>`; }).join('')
+            return `<div class="vac-sol-linea ${it.cancelada?'cancelada':''}">${selMode && !it.cancelada?`<input type="checkbox" data-vacsel="${it.id}" ${VAC_VIEW.sel.has(it.id)?'checked':''}>`:''}<span class="mono" title="${escHtml(it.cancelada?'':txtImput(it))}">${fmtDisplay(it.desde)}–${fmtDisplay(it.hasta)} (${it.dias}d)</span> ${it.cancelada?`<span class="vac-est sinreg" title="${escHtml(it.cancelada.motivo||'')}">${it.cancelada.rechazo?'Rechazada':'Cancelada'}</span>`:chipEstado(it)} ${botonesSol(it)}</div>`; }).join('')
           : `<span class="tag">sin cargar</span>${canEdit()?` <button class="btn secondary small" data-vaccargar="${e.id}">Cargar</button>`:''}`;
         return `<tr><td class="mono">${e.legajo}</td><td><span class="vac-nom-link" data-vaccargar="${e.id}" title="${canEdit()?'Abrir en Cargar solicitud':''}">${nombreConEstado(e)}</span></td><td>${chipModalidad(e.modalidad)}</td><td>${empresaChip(e.empresa)}</td><td>${escHtml(e.sector)}${orgAutoriza(e.id)?`<div class="note" style="font-size:10.5px; white-space:nowrap" title="Jefe directo: autoriza sus vacaciones">autoriza ${escHtml(orgCorto(orgAutoriza(e.id)))}</div>`:''}</td>
-          ${base ? `<td class="mono" title="${escHtml(e.sal.C[CICLO].pendMan?'Corregido a mano por un administrador':(e.p.vac?`Corresponden ${e.sal.C[CICLO].corr} − tomados ${e.sal.C[CICLO].previo} (Excel)`:'Sin Excel de pendientes: corresponde por antigüedad'))}">${e.corrCiclo}${e.sal.C[CICLO].pendMan?'*':''}${esAdmin()&&CICLO<cicloHoy()?` <span class="vac-sal"><span class="lnk" data-vacpend="${e.id}|${CICLO}">corregir</span></span>`:''}</td>`
+          ${base ? `<td class="mono" title="${escHtml(e.sal.C[CICLO].pendMan?'Corregido a mano por un administrador':(e.p.vac?`Corresponden ${e.sal.C[CICLO].corr} por antigüedad al 31/12/${CICLO}${e.sal.C[CICLO].corrExcel!=null && e.sal.C[CICLO].corrExcel!==e.sal.C[CICLO].corr?` (el Excel decía ${e.sal.C[CICLO].corrExcel})`:''} − tomados ${e.sal.C[CICLO].previo} (Excel)`:'Sin Excel de pendientes: corresponde por antigüedad'))}">${e.corrCiclo}${e.sal.C[CICLO].pendMan?'*':''}${esAdmin()&&CICLO<cicloHoy()?` <span class="vac-sal"><span class="lnk" data-vacpend="${e.id}|${CICLO}">corregir</span></span>`:''}</td>`
             : `<td class="mono ${e.arrastre>0?'status-warn':''}" title="${escHtml(e.restAnterior>0?`Quedan ${e.restAnterior} días del pendiente anterior sin asignar`:'')}">${e.arrastre}${(e.sal.C[CICLO-1]||{}).pendMan?'*':''}${e.restAnterior>0&&e.restAnterior<e.arrastre?`<span class="note" style="display:block;font-size:10px;">libre ${e.restAnterior}</span>`:''}${esAdmin()?`<span class="vac-sal" style="display:block"><span class="lnk" data-vacpend="${e.id}|${CICLO-1}" title="Corregir los días pendientes del ciclo ${cicloLbl(CICLO-1)}">corregir</span></span>`:''}</td><td class="mono">${e.corrCiclo}</td><td class="mono"><b>${e.disponible}</b></td>`}<td class="mono">${asignado}</td><td class="mono ${sc}">${rest}</td><td style="font-size:12px; white-space:normal;">${ft}</td></tr>`;
       }).join('') + `</tbody></table>`;
     actualizarSel(visiblesIds);
@@ -6622,7 +6659,7 @@ const Vac = (function(){
     const esBase = y===CICLO_BASE && c.origen==='excel';
     const cls = c.pend<0 ? 'neg' : c.pend===0 ? 'cero' : (y<CICLO ? 'arr' : '');
     const usado = (c.previo||0) + c.usado;
-    const tip = [c.pendMan ? `Pendiente corregido a mano por un administrador: ${c.ini+c.canc} (antes ${c.iniOrig})` : '', `Corresponde ${c.corr}${c.origen==='excel'?' (Excel)':c.origen==='manual'?' (corregido a mano)':c.origen==='prop'?' (proporcional, menos de 6 meses)':c.origen==='listado'?' (del listado, sin fecha de ingreso)':' (por antigüedad)'}`,
+    const tip = [c.pendMan ? `Pendiente corregido a mano por un administrador: ${c.ini+c.canc} (antes ${c.iniOrig})` : '', `Corresponde ${c.corr}${c.origen==='excel'?' (Excel)':c.origen==='manual'?' (corregido a mano)':(c.corrExcel!=null && c.corrExcel!==c.corr)?` (por antigüedad al 31/12/${y}; el Excel decía ${c.corrExcel})`:c.origen==='prop'?' (proporcional, menos de 6 meses)':c.origen==='listado'?' (del listado, sin fecha de ingreso)':' (por antigüedad)'}`,
       c.previo ? `Tomados según Excel: ${c.previo}` : '', c.usado ? `Usado por solicitudes del panel: ${c.usado}` : '',
       c.canc ? `Dado de baja: ${c.canc}` : '', `Pendiente: ${c.pend}`, c.sinHist ? 'Sin historial verificado' : ''].filter(Boolean).join('\n');
     const acc = [];
@@ -6812,6 +6849,7 @@ const Vac = (function(){
     ['vacSelEmpleado','vacDesde','vacHasta','vacDias'].forEach(id=>$(id).addEventListener('change', ()=>setTimeout(previsualizar,0)));
     const accionesSol = e=>{
       const a = e.target.closest('[data-vacaut]'); if(a){ autorizar(a.dataset.vacaut); return true; }
+      const rj = e.target.closest('[data-vacrech]'); if(rj){ rechazar(rj.dataset.vacrech); return true; }
       const per = e.target.closest('[data-vacper]'); if(per){ cambiarPeriodo(per.dataset.vacper); return true; }
       const fo = e.target.closest('[data-vacform]'); if(fo){ imprimirFormulario(fo.dataset.vacform); return true; }
       const fi = e.target.closest('[data-vacfirma]'); if(fi){ marcarFirmado(fi.dataset.vacfirma); return true; }
@@ -8733,7 +8771,7 @@ const PortalRRHH = (function(){
       const prev = r.valor || {}, prevE = prev.empleados || {}, emps = {};
       PERSONAL.filter(p=>!p.baja && p.legajo!=null && String(p.legajo).trim()!=='').forEach(p=>{
         emps[p.id] = { legajo:p.legajo, nombre:p.nombre, empresa:p.empresa||'', sector:p.sector||'', gerencia:p.gerencia||'', categoria:p.categoria||'',
-          turno:p.turno||'', modalidad:p.modalidad||'', ingreso:p.ingreso||'', antig:p.antig==null?null:p.antig, jefe:orgAutoriza(p.id),
+          turno:p.turno||'', modalidad:p.modalidad||'', ingreso:p.ingreso||'', antig:antigVac(p).anios, jefe:orgAutoriza(p.id),
           vac: Vac.resumenPortal(p), prestamos: Prest.resumenPortal(p.id),
           datos: (verDatos && _datosCargados) ? datosPortal(p) : ((prevE[p.id] && prevE[p.id].datos) || {}) };
       });

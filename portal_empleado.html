@@ -376,7 +376,7 @@ function vPedidos(){
     <div class="ped"><div class="top"><b>${esc(TIPOS[p.tipo]||p.tipo)}</b><span class="est ${p.estado}">${esc(ESTADOS[p.estado]||p.estado)}</span></div>
       <div class="small" style="margin-top:4px">${detallePedido(p)}</div>
       <div class="muted small" style="margin-top:2px">Enviado el ${esc(fmtFH(p.creado))}</div>${adjuntosHtml(p)}
-      ${p.resuelto && (p.resuelto.nota || p.estado!=='pendiente') ? `<div class="resp"><b>RRHH${p.resuelto.por?' ('+esc(nomTitulo(p.resuelto.por))+')':''}:</b> ${esc(p.resuelto.nota || ESTADOS[p.estado])}<div class="muted small">${esc(fmtFH(p.resuelto.fecha))}</div></div>` : ''}
+      ${p.resuelto && (p.resuelto.nota || p.estado!=='pendiente') ? `<div class="resp"><b>${p.resuelto.jefe?'Tu jefe':'RRHH'}${p.resuelto.por?' ('+esc(nomTitulo(p.resuelto.por))+')':''}:</b> ${esc(p.resuelto.nota || ESTADOS[p.estado])}<div class="muted small">${esc(fmtFH(p.resuelto.fecha))}</div></div>` : ''}
       ${p.estado==='pendiente' ? `<button class="btn link" style="width:auto;padding-left:0" data-cancel="${esc(p.id)}">Cancelar este pedido</button>` : ''}
     </div>`).join('') : '<p class="muted" style="margin:0">Todavía no hiciste ningún pedido.</p>'}</div>
     <div class="info">Tu jefe y RRHH reciben un aviso con cada pedido y con cada cambio (certificado, cancelación).</div>
