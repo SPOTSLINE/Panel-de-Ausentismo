@@ -5781,6 +5781,7 @@ function novDetalle(p){
 }
 function adjLinks(p){
   const L = p.adjuntos || [];
+  if(p.tipo==='consulta') return L.length ? `<div style="margin-top:4px">${L.map(a=>`<a href="#" class="adj-link" data-adjver="${escHtml(a.id)}">📎 ${escHtml(a.nombre)}</a> <span class="muted" style="font-size:11px">${rhFechaHora(a.fecha)}</span>`).join('<br>')}</div>` : '';
   if(p.tipo!=='ausencia') return '';
   return L.length ? `<div style="margin-top:4px">${L.map(a=>`<a href="#" class="adj-link" data-adjver="${escHtml(a.id)}">📎 ${escHtml(a.nombre)}</a> <span class="muted" style="font-size:11px">${rhFechaHora(a.fecha)}</span>`).join('<br>')}</div>`
                   : (p.estado!=='cancelada' ? '<div class="muted" style="margin-top:4px">Sin certificado adjunto todavía.</div>' : '');
@@ -5793,7 +5794,7 @@ async function verAdjunto(id){
     const bin = atob(a.data.split(',')[1]), u = new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i] = bin.charCodeAt(i);
     const url = URL.createObjectURL(new Blob([u], { type:a.tipo || 'application/octet-stream' }));
     if(w) w.location = url; else location.href = url;
-  }catch(e){ if(w) w.close(); alert('No se pudo abrir el certificado (puede que tu usuario no tenga permiso).'); }
+  }catch(e){ if(w) w.close(); alert('No se pudo abrir el archivo (puede que tu usuario no tenga permiso).'); }
 }
 document.addEventListener('click', e=>{ const a = e.target.closest && e.target.closest('[data-adjver]'); if(a){ e.preventDefault(); verAdjunto(a.dataset.adjver); } });
 function abrirNovedades(){
@@ -8792,7 +8793,7 @@ const PortalRRHH = (function(){
     }
     if(p.tipo==='ausencia') return `Del <b>${rhFecha(d.desde)}</b> al <b>${rhFecha(d.hasta)}</b> · motivo: <b>${escHtml(d.motivo||'')}</b>${d.obs?`<br>“${escHtml(d.obs)}”`:''}${adjLinks(p)}<br><span class="muted">Es un aviso: la novedad se carga como siempre en la grilla cuando llega el certificado o la fichada.</span>`;
     if(p.tipo==='constancia') return `Pide: <b>${escHtml(d.que||'Constancia')}</b>${d.para?` · para presentar en: ${escHtml(d.para)}`:''}${d.obs?`<br>“${escHtml(d.obs)}”`:''}`;
-    return `“${escHtml(d.texto||d.obs||'')}”`;
+    return `“${escHtml(d.texto||d.obs||'')}”${adjLinks(p)}`;
   }
   function accionesHtml(p){
     if(cerrado(p)) return '';

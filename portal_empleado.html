@@ -445,10 +445,13 @@ function vTramites(){
       <label class="f">Certificado (opcional)</label>
       <label class="btn sec" for="tAdj" style="margin-top:0;cursor:pointer">📎 Adjuntar foto o PDF</label><input type="file" id="tAdj" accept="image/*,application/pdf" class="hide">
       <div id="tAdjPrev"></div>`,
-    consulta: `<label class="f" for="tTexto">Tu consulta para RRHH</label><textarea id="tTexto" maxlength="800" placeholder="Escribí tu consulta (sueldo, horas, licencias, ropa de trabajo, etc.)"></textarea>`
+    consulta: `<label class="f" for="tTexto">Tu consulta para RRHH</label><textarea id="tTexto" maxlength="800" placeholder="Escribí tu consulta (sueldo, horas, licencias, ropa de trabajo, etc.)"></textarea>
+      <label class="f">Archivo (opcional) <span class="muted small" data-x="adjConsulta">· foto o PDF, por ejemplo un recibo</span></label>
+      <label class="btn sec" for="tAdj" style="margin-top:0;cursor:pointer">📎 Adjuntar foto o PDF</label><input type="file" id="tAdj" accept="image/*,application/pdf" class="hide">
+      <div id="tAdjPrev"></div>`
   };
   let tipo = 'constancia';
-  const pint = ()=>{ $('#tForm').innerHTML = forms[tipo] + `<button class="btn" id="tEnviar">Enviar a RRHH</button><div class="err" id="tErr"></div>`; $('#tEnviar').onclick = enviar; if(tipo==='ausencia') prepararAdjAusencia(); };
+  const pint = ()=>{ $('#tForm').innerHTML = forms[tipo] + `<button class="btn" id="tEnviar">Enviar a RRHH</button><div class="err" id="tErr"></div>`; $('#tEnviar').onclick = enviar; if(tipo==='ausencia' || tipo==='consulta') prepararAdjAusencia(); };
   document.querySelectorAll('#tSeg button').forEach(b=>b.onclick = ()=>{ tipo = b.dataset.t; document.querySelectorAll('#tSeg button').forEach(x=>x.classList.toggle('on', x===b)); pint(); });
   async function enviar(){
     let datos;
@@ -458,8 +461,8 @@ function vTramites(){
     $('#tEnviar').disabled = true;
     try{ const r = await rpc('rrhh_emp_pedir', { p_token:S.token, p_tipo:tipo, p_datos:datos });
       if(!r.ok){ $('#tErr').textContent = ({ fechas:'Revisá las fechas.', demasiados:'Tenés muchos pedidos pendientes. Esperá la respuesta de RRHH.' })[r.error] || 'No se pudo enviar.'; return; }
-      if(tipo==='ausencia' && S.adjAus && r.pedido){ try{ await subirAdjunto(r.pedido.id, S.adjAus); S.adjAus = null; }
-        catch(e){ S.adjAus = null; S.vista = 'pedidos'; await recargar('El aviso se envió, pero el certificado no se pudo subir. Adjuntalo de nuevo desde acá.'); return; } }
+      if((tipo==='ausencia' || tipo==='consulta') && S.adjAus && r.pedido){ try{ await subirAdjunto(r.pedido.id, S.adjAus); S.adjAus = null; }
+        catch(e){ S.adjAus = null; S.vista = 'pedidos'; await recargar(tipo==='ausencia' ? 'El aviso se envió, pero el certificado no se pudo subir. Adjuntalo de nuevo desde acá.' : 'La consulta se envió, pero el archivo no se pudo subir. Adjuntalo de nuevo desde acá.'); return; } }
       S.vista = 'pedidos'; await recargar(tipo==='ausencia' ? 'Aviso enviado. Ya les llegó a tu jefe y a RRHH.' : 'Enviado. La respuesta de RRHH aparece en Seguimiento de mis trámites.');
     }catch(e){ $('#tErr').textContent = msgError(e); } finally{ const b = $('#tEnviar'); if(b) b.disabled = false; }
   }
@@ -584,13 +587,16 @@ function leerArchivoAdj(file){
     fr.readAsDataURL(file);
   });
 }
-const adjError = e => ({ pesado:'El PDF pesa más de 2 MB. Sacale una foto al certificado en lugar del PDF.', tipo:'Solo se pueden adjuntar fotos o PDF.' }[e && e.message] || 'No se pudo leer el archivo. Probá con otro.');
+const adjError = e => ({ pesado:'El PDF pesa más de 2 MB. Sacale una foto en lugar de mandar el PDF.', tipo:'Solo se pueden adjuntar fotos o PDF.' }[e && e.message] || 'No se pudo leer el archivo. Probá con otro.');
 async function subirAdjunto(idPedido, a){
   const r = await rpc('rrhh_emp_adjuntar', { p_token:S.token, p_id:idPedido, p_archivo:a.data, p_nombre:a.nombre });
-  if(!r.ok) throw new Error(({ cancelada:'Ese pedido está cancelado.', demasiados:'Ya tiene 5 archivos adjuntos.', archivo:'El archivo no es válido o es muy pesado.' })[r.error] || 'No se pudo adjuntar.');
+  if(!r.ok) throw new Error(({ cancelada:'Ese pedido está cancelado.', cerrada:'RRHH ya respondió esa consulta. Si necesitás mandar algo más, hacé una consulta nueva.', demasiados:'Ya tiene 5 archivos adjuntos.', archivo:'El archivo no es válido o es muy pesado.' })[r.error] || 'No se pudo adjuntar.');
   return r;
 }
 function adjuntosHtml(p){
+  if(p.tipo==='consulta'){ const L = p.adjuntos || [];
+    return (L.length ? `<div class="small" style="margin-top:6px">${L.map(a=>`<div>📎 ${esc(a.nombre)} <span class="muted">· ${esc(fmtFH(a.fecha))}</span></div>`).join('')}</div>` : '')
+      + (p.estado==='pendiente' && L.length < 5 ? `<button class="btn sec" style="margin-top:8px;padding:11px" data-adj="${esc(p.id)}" data-adjtipo="consulta">📎 ${L.length?'Adjuntar otro archivo':'Adjuntar un archivo'}</button>` : ''); }
   if(p.tipo!=='ausencia') return '';
   const L = p.adjuntos || [];
   return (L.length ? `<div class="small" style="margin-top:6px">${L.map(a=>`<div>📎 ${esc(a.nombre)} <span class="muted">· ${esc(fmtFH(a.fecha))}</span></div>`).join('')}</div>`
@@ -602,7 +608,7 @@ function bindAdjuntos(){
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*,application/pdf';
     inp.onchange = async ()=>{ const f = inp.files && inp.files[0]; if(!f) return;
       b.disabled = true; const t0 = b.textContent; b.textContent = 'Subiendo…';
-      try{ const a = await leerArchivoAdj(f); await subirAdjunto(b.dataset.adj, a); await recargar('Certificado adjuntado. Ya les llegó a tu jefe y a RRHH.'); }
+      try{ const a = await leerArchivoAdj(f); await subirAdjunto(b.dataset.adj, a); await recargar(b.dataset.adjtipo==='consulta' ? 'Archivo adjuntado a tu consulta.' : 'Certificado adjuntado. Ya les llegó a tu jefe y a RRHH.'); }
       catch(e){ alert(e.message && !/^(archivo|pesado|tipo)$/.test(e.message) ? (e.message==='conexion'||e.message==='sesion'?msgError(e):e.message) : adjError(e)); b.disabled = false; b.textContent = t0; }
     };
     inp.click();
