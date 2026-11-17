@@ -484,6 +484,8 @@
   #userChip{margin-top:6px; display:flex; gap:8px; align-items:center; justify-content:flex-end; font-size:12px;}
   .user-chip-name{color:var(--text);}
   .usr-box{display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap; margin-bottom:12px; padding:12px 14px; background:var(--panel); border:1px solid var(--line); border-radius:8px;}
+  .comp-lista li{margin-bottom:7px; line-height:1.45;}
+  .comp-form{margin-top:10px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--panel-2);}
   .adj-link{color:var(--amber); text-decoration:underline;} .adj-link:hover{color:var(--text);}
   .usr-aviso{font-size:12px; line-height:1.5; padding:9px 12px; border-radius:6px; margin-bottom:12px; color:#f0c27a; background:rgba(245,196,0,.08); border:1px solid rgba(245,196,0,.35);}
   .usr-aviso.info{color:var(--muted); background:var(--panel); border-color:var(--line);}
@@ -1754,6 +1756,11 @@
       <label>Observación (opcional)</label>
       <textarea id="novObs" rows="2"></textarea>
     </div>
+    <div class="field" id="novCompWrap">
+      <label>Comprobante (opcional — PDF o foto)</label>
+      <input type="file" id="novComp" multiple accept="application/pdf,.pdf,image/jpeg,image/png,image/webp">
+      <div class="note">Queda guardado en la ficha de la persona (Personal → Ausencias y comprobantes).</div>
+    </div>
     <div class="modal-actions">
       <button class="btn secondary" id="novCancelar">Cancelar</button>
       <button class="btn" id="novGuardar">Guardar novedad</button>
@@ -2692,7 +2699,11 @@ async function loadDataset(){
     );
     if(!res.ok) throw new Error('HTTP '+res.status);
     const rows = await res.json();
-    if(rows && rows.length>0 && rows[0].valor) return rows[0].valor;
+    if(rows && rows.length>0 && rows[0].valor){
+      const v = rows[0].valor;
+      try{ await compCargar(); compAplicarDataset(v); }catch(e){ console.error('comprobantes', e); }
+      return v;
+    }
   }catch(e){ console.error('Error cargando de Supabase', e); }
   return null;
 }
@@ -3545,6 +3556,8 @@ function openNovedadModal(){
   document.getElementById('novEntrada').value = '06:00';
   document.getElementById('novSalida').value = '14:00';
   document.getElementById('novObs').value = '';
+  document.getElementById('novComp').value = '';
+  document.getElementById('novCompWrap').style.display = compPuedeCargar() ? '' : 'none';
   toggleNovedadCampos();
   document.getElementById('overlayNovedad').classList.add('open');
 }
@@ -3560,6 +3573,12 @@ async function guardarNovedad(){
   const salida = document.getElementById('novSalida').value;
   const observacion = document.getElementById('novObs').value;
   if(!fechaIso){ alert('Elegí una fecha'); return; }
+  const novFiles = compPuedeCargar() ? document.getElementById('novComp').files : [];
+  const novP = novFiles.length ? personalPorNombre(nombreRoster) : null;
+  if(novFiles.length){
+    const err = compValidarArchivos(novFiles); if(err){ alert(err); return; }
+    if(!novP){ alert('No encontré a esta persona en Personal para guardarle el comprobante. Guardá la novedad sin archivo y cargalo desde su ficha.'); return; }
+  }
   const fecha = fmtDateInputToDMY(fechaIso);
   agregarNovedad(DATASET, {nombreRoster, fecha, tipo, entrada, salida, observacion});
   const btn = document.getElementById('novGuardar');
@@ -3571,6 +3590,13 @@ async function guardarNovedad(){
     ? 'Guardado — visible para todos los que abran este panel.'
     : 'No se pudo guardar en el almacenamiento compartido; el cambio solo quedó en esta sesión.';
   recomputeAndRender();
+  if(novFiles.length && novP){
+    btn.disabled = true; btn.textContent = 'Subiendo comprobante...';
+    try{
+      await compGuardar({ p:novP, desde:fechaIso, hasta:fechaIso, tipo: COMP_TIPOS[tipo] ? tipo : 'OTRO', motivo:observacion, files:novFiles });
+    }catch(e){ alert('La novedad se guardó, pero el comprobante no: ' + (e.message||'') + '\nCargalo desde la ficha de la persona.'); }
+    btn.disabled = false; btn.textContent = 'Guardar novedad';
+  }
   document.getElementById('overlayNovedad').classList.remove('open');
 }
 
@@ -5910,7 +5936,9 @@ async function abrirFicha(id){
     </div>
     <div class="ficha-sec"><h4>Entregas de ropa y EPP</h4>${camps}</div>
     <div class="ficha-sec"><h4>Vacaciones</h4>${vacHtml}</div>
+    ${compPuedeVer() ? '<div class="ficha-sec" id="fichaComp"><h4>Ausencias y comprobantes</h4><div class="ficha-vacio">Cargando…</div></div>' : ''}
     ${p.mod && p.mod.por ? `<div class="ficha-pie">Última modificación: ${escHtml(p.mod.por)}, ${new Date(p.mod.fecha).toLocaleDateString('es-AR')}</div>` : ''}`;
+  if(compPuedeVer()) compFicha(p);
 }
 
 // ====== VACACIONES: planificador por ciclos (oct → abr) integrado al panel ======
@@ -6243,6 +6271,7 @@ const Vac = (function(){
     if(it.cancelada) return esAdmin() ? `<button class="btn secondary small" data-vacreact="${it.id}">Reactivar</button> <button class="btn danger small" data-vacdel="${it.id}">Eliminar</button>` : '';
     let h = '';
     if(orgPuedeAutorizar(it.pid)) h += it.autorizo ? `<button class="btn secondary small" data-vacdesaut="${it.id}">Quitar autorización</button> ` : `<button class="btn small" data-vacaut="${it.id}">Autorizar</button> <button class="btn danger small" data-vacrech="${it.id}" title="Rechazar el pedido: se avisa al empleado con el motivo">Rechazar</button> `;
+    if(puedeEditarFechas(it)) h += `<button class="btn secondary small" data-vaced="${it.id}" title="Cambiar las fechas de esta solicitud${(it.modif||[]).length?' · ya se cambió '+it.modif.length+' vez/veces':''}">✏ Fechas</button> `;
     h += `<button class="btn secondary small" data-vacform="${it.id}" title="Imprimir el formulario para firmar">📄 Formulario</button> `;
     if(canEdit()) h += it.firmado ? `<button class="btn secondary small" data-vacfirma="${it.id}" title="Firmado: ${escHtml(it.firmado.por)} · ${fmtDisplay(String(it.firmado.fecha).slice(0,10))}" style="color:var(--good)">✓ Firmado</button> ` : `<button class="btn secondary small" data-vacfirma="${it.id}">Marcar firmado</button> `;
     if(canEdit()) h += `<button class="btn secondary small" data-vacper="${it.id}" title="Elegir de qué ciclo descuenta los días">Período${tieneCicloFijo(it)?' '+cicloLbl(Number(it.ciclo)):''}</button> `;
@@ -6264,6 +6293,83 @@ const Vac = (function(){
   function poblarCicloImp(){
     const sel = $('vacCicloImp'); if(!sel) return; const v = sel.value, pid = $('vacSelEmpleado').value;
     sel.innerHTML = pid ? htmlOpcionesCiclo(pid, $('vacDesde').value, v) : '<option value="">Automático (primero el pendiente más viejo)</option>';
+  }
+  // ---- editar fechas de una solicitud ----
+  function puedeEditarFechas(it){ return !!it && !it.cancelada && (canEdit() || (puedeAutorizar() && orgPuedeAutorizar(it.pid))); }
+  function editarFechas(id){
+    const s0 = solicitudes.find(s=>s.id===id); if(!puedeEditarFechas(s0)) return;
+    const e0 = PERSONAL.find(x=>x.id===s0.pid) || {};
+    const puedeMantener = !!s0.autorizo && puedeAutorizar() && orgPuedeAutorizar(s0.pid);
+    const hist = (s0.modif||[]).map(m=>`<li>${escHtml(m.por||'')} · ${new Date(m.fecha).toLocaleDateString('es-AR')}: antes ${fmtDisplay(m.antes.desde)} a ${fmtDisplay(m.antes.hasta)} (${m.antes.dias} días)${m.motivo?' — '+escHtml(m.motivo):''}</li>`).join('');
+    rhModal(`Cambiar fechas — ${e0.nombre||s0.pid}`, `
+      <div class="note" style="margin-bottom:10px">Ahora: <b>${fmtDisplay(s0.desde)} a ${fmtDisplay(s0.hasta)}</b> (${s0.dias} días) · ${s0.autorizo?'autorizada por '+escHtml(s0.autorizo.nombre||''):'falta autorizar'}${s0.solRef?' · pedida desde Mi Spotsline':''}</div>
+      <div class="row2"><div class="field"><label>Desde</label><input type="date" id="vedDesde" value="${s0.desde}"></div>
+        <div class="field"><label>Hasta</label><input type="date" id="vedHasta" value="${s0.hasta}"></div></div>
+      <div class="row2"><div class="field"><label>Días (corridos)</label><input type="number" id="vedDias" min="1" step="1" value="${s0.dias}"></div>
+        <div class="field"><label>Motivo del cambio${s0.solRef?' (lo ve el empleado)':''}</label><input type="text" id="vedMotivo" maxlength="200" placeholder="Ej.: lo pidió el empleado, necesidad del sector…"></div></div>
+      ${s0.autorizo ? (puedeMantener
+        ? `<label class="chk" style="display:block;margin:6px 0"><input type="checkbox" id="vedMantener" checked> Mantenerla autorizada (queda autorizada a tu nombre con las fechas nuevas)</label>`
+        : '<div class="usr-hint">Está autorizada: con las fechas nuevas vuelve a <b>Falta autorizar</b> y la tiene que autorizar de nuevo el jefe.</div>') : ''}
+      ${s0.firmado ? '<div class="usr-hint">Tenía el formulario firmado: se quita la marca para imprimir y firmar el formulario con las fechas nuevas.</div>' : ''}
+      <div class="usr-hint" id="vedAlertas"></div>
+      ${hist ? `<div class="note" style="margin-top:8px">Cambios anteriores:<ul style="margin:4px 0 0 18px">${hist}</ul></div>` : ''}
+      <div class="modal-actions"><button class="btn secondary" id="vedCancelar">Cancelar</button><button class="btn" id="vedGuardar">Guardar fechas</button></div>`);
+    const cerrarM = ()=>rhCerrarModal();
+    $('rhModalCerrar').onclick = cerrarM; $('vedCancelar').onclick = cerrarM;
+    let diasTocado = false;
+    const nuevo = ()=>({ ...s0, desde:$('vedDesde').value, hasta:$('vedHasta').value, dias:Number($('vedDias').value) });
+    const preview = ()=>{
+      const n = nuevo(), box = $('vedAlertas');
+      if(!n.desde || !n.hasta){ box.textContent = 'Completá las fechas.'; return; }
+      if(parseISO(n.hasta) < parseISO(n.desde)){ box.textContent = '"Hasta" no puede ser anterior a "Desde".'; return; }
+      const al = alertasDe(n);
+      box.innerHTML = al.length ? '⚠ ' + al.map(escHtml).join('<br>⚠ ') : '<span style="color:var(--good)">Sin observaciones con las fechas nuevas.</span>';
+    };
+    const recalc = ()=>{ const a = $('vedDesde').value, b = $('vedHasta').value;
+      if(a && b && !diasTocado){ const A = parseISO(a), B = parseISO(b); if(B>=A) $('vedDias').value = daysBetweenInclusive(A,B); }
+      preview(); };
+    $('vedDesde').onchange = ()=>{ if($('vedHasta').value < $('vedDesde').value) $('vedHasta').value = $('vedDesde').value; recalc(); };
+    $('vedHasta').onchange = recalc;
+    $('vedDias').oninput = ()=>{ diasTocado = true; preview(); };
+    preview();
+    $('vedGuardar').onclick = async ()=>{
+      const n = nuevo(), motivo = $('vedMotivo').value.trim();
+      if(!n.desde || !n.hasta){ alert('Completá las fechas.'); return; }
+      if(parseISO(n.hasta) < parseISO(n.desde)){ alert('"Hasta" no puede ser anterior a "Desde".'); return; }
+      if(!n.dias || n.dias<=0){ alert('Los días deben ser un número mayor a 0.'); return; }
+      if(n.desde===s0.desde && n.hasta===s0.hasta && Number(n.dias)===Number(s0.dias)){ alert('No cambiaste nada.'); return; }
+      const mantener = puedeMantener && $('vedMantener') && $('vedMantener').checked;
+      const al = alertasDe(n);
+      if(al.length && !confirm(`Las fechas nuevas tienen observaciones:\n\n• ${al.join('\n• ')}\n\n¿Guardar igual?`)) return;
+      const antes = { desde:s0.desde, hasta:s0.hasta, dias:s0.dias };
+      const yo = (ACCESO.usuario||{}).nombre || '';
+      const b = $('vedGuardar'); b.disabled = true; b.textContent = 'Guardando…';
+      const ok = await mutar(d=>{
+        const s = d.solicitudes.find(x=>x.id===id); if(!s || s.cancelada) return;
+        s.desde = n.desde; s.hasta = n.hasta; s.dias = n.dias;
+        s.alertaFecha = !s.fraccion && !validateStartDate(n.desde);
+        s.modif = [...(s.modif||[]), { por:yo, fecha:new Date().toISOString(), antes, motivo }];
+        if(s.autorizo) s.autorizo = mantener ? { nombre:yo, fecha:new Date().toISOString(), por:yo, alertas:al, obs:'Fechas cambiadas' + (motivo?': '+motivo:'') } : null;
+        if(s.firmado) delete s.firmado;
+      });
+      if(!ok){ b.disabled = false; b.textContent = 'Guardar fechas'; return; }
+      registrarCambio('Vacaciones', 'Fechas cambiadas', `${e0.nombre||s0.pid} · ${fmtDisplay(antes.desde)} a ${fmtDisplay(antes.hasta)} (${antes.dias} días) → ${fmtDisplay(n.desde)} a ${fmtDisplay(n.hasta)} (${n.dias} días)${s0.autorizo?(mantener?' · sigue autorizada ('+yo+')':' · vuelve a falta autorizar'):''}${motivo?' · '+motivo:''}`);
+      // pedido del portal: que el empleado vea las fechas nuevas
+      if(s0.solRef){
+        try{
+          const r = await leerFilaEstricta(s0.solRef);
+          if(r.ok && r.valor){
+            const v = r.valor, dt = v.datos || {};
+            const txt = `RRHH cambió las fechas: ${fmtDisplay(n.desde)} al ${fmtDisplay(n.hasta)} (${n.dias} días)${motivo?' — '+motivo:''}`;
+            const nv = { ...v, datos:{ ...dt, desde:n.desde, hasta:n.hasta, dias:n.dias, antes: dt.antes || { desde:dt.desde, hasta:dt.hasta, dias:dt.dias } },
+                         cambio:new Date().toISOString(), cambioTxt:txt.slice(0,300) };
+            if(!await guardarFilaSupabase(s0.solRef, nv)) alert('Las fechas se cambiaron en Vacaciones, pero no se pudo actualizar el pedido del empleado en Mi Spotsline.');
+          }
+        }catch(e){}
+      }
+      cerrarM(); render();
+      if(confirm('Fechas cambiadas. ¿Imprimir el formulario con las fechas nuevas?')) imprimirFormulario(id);
+    };
   }
   async function cambiarPeriodo(id){
     const s0 = solicitudesTodas.find(s=>s.id===id); if(!s0 || !canEdit()) return;
@@ -6851,6 +6957,7 @@ const Vac = (function(){
       const a = e.target.closest('[data-vacaut]'); if(a){ autorizar(a.dataset.vacaut); return true; }
       const rj = e.target.closest('[data-vacrech]'); if(rj){ rechazar(rj.dataset.vacrech); return true; }
       const per = e.target.closest('[data-vacper]'); if(per){ cambiarPeriodo(per.dataset.vacper); return true; }
+      const ed = e.target.closest('[data-vaced]'); if(ed){ editarFechas(ed.dataset.vaced); return true; }
       const fo = e.target.closest('[data-vacform]'); if(fo){ imprimirFormulario(fo.dataset.vacform); return true; }
       const fi = e.target.closest('[data-vacfirma]'); if(fi){ marcarFirmado(fi.dataset.vacfirma); return true; }
       const q = e.target.closest('[data-vacdesaut]'); if(q){ quitarAutorizacion(q.dataset.vacdesaut); return true; }
@@ -10286,6 +10393,266 @@ async function imprimirFichaIngreso(id){
 function dniDeSeguro(p, d){ try{ return dniDe(p); }catch(e){ return d && d.dni ? d.dni : ''; } }
 
 // =====================================================================
+// ====== COMPROBANTES DE AUSENCIA (cargados por RRHH) ======
+// RRHH carga una ausencia (desde–hasta, tipo, motivo) con su comprobante desde la ficha de Personal
+// o desde "Cargar novedad del día". El índice va en la fila 'comprobantes_v1' ({items:[…]}) y cada
+// archivo en su propia fila 'comp_<id>_<n>' ({data:dataURL, nombre, tipo}).
+// Si el tipo marca la grilla, los días hábiles del rango que Lenox trae SIN horas trabajadas se
+// toman como ese tipo (licencia, ausencia con aviso, etc.) — se aplica cada vez que se lee el
+// dataset, así una nueva importación de Lenox no lo borra. Los días con horas fichadas NO se tocan
+// (se avisa en la ficha). Ver: permiso "Ver datos personales"; cargar: además Personal o Novedades.
+// =====================================================================
+const COMP_ROW_ID = 'comprobantes_v1';
+const COMP_TIPOS = {
+  LIC_ENFERMEDAD: { t:'Licencia por enfermedad', obs:'Licencia ENFERMEDAD JUSTIFICADA (comprobante)', marca:true },
+  AUSENCIA_AVISO: { t:'Ausencia con aviso',      obs:'Ausencia CON AVISO (comprobante)', marca:true },
+  AUSENCIA_INJUST:{ t:'Ausencia injustificada',  obs:'Ausencia (comprobante)', marca:true },
+  LIC_GREMIAL:    { t:'Actividad gremial',       obs:'REUNIÓN SINDICAL (comprobante)', marca:true },
+  OTRO:           { t:'Otro (solo guardar el comprobante, no cambia la grilla)', corto:'Otro / solo comprobante', marca:false },
+};
+const COMP_MAX_MB = 4, COMP_MAX_ARCH = 5;
+let COMP = null; // {items:[{id, pid, nombre, legajo, rosterNom, desde, hasta, tipo, motivo, archivos:[{fid,nombre,tipo}], por, fecha}]}
+const compPuedeVer = () => !!(ACCESO && (ACCESO.esAdmin || puede('datosVer')));
+const compPuedeCargar = () => compPuedeVer() && !!(ACCESO.esAdmin || puede('personal') || puede('novedades'));
+async function compCargar(){
+  try{ const v = await leerFilaSupabase(COMP_ROW_ID); COMP = (v && Array.isArray(v.items)) ? v : (COMP || { items:[] }); }
+  catch(e){ COMP = COMP || { items:[] }; }
+  return COMP;
+}
+// nombre con el que la persona figura en la grilla (ROSTER / ROSTER_MENSUAL), por legajo
+function compRosterNom(p){
+  if(!p || p.legajo==null) return null;
+  const r = [...ROSTER, ...ROSTER_MENSUAL].find(x=>Number(x[0])===Number(p.legajo));
+  return r ? r[1] : null;
+}
+function compIsoAFecha(iso){ const [y,m,d] = String(iso).split('-').map(Number); return new Date(y, m-1, d); }
+function compDMYaIso(dmy){ const [d,m,y] = String(dmy).split('/'); return `${y}-${m}-${d}`; }
+// texto del día marcado: si Lenox / la novedad ya decía lo mismo, se conserva ese texto
+function compObs(c, orig, sector){
+  const T = COMP_TIPOS[c.tipo];
+  return (orig && classifyDia(orig, sector)===c.tipo) ? String(orig).trim() + ' (comprobante)' : T.obs;
+}
+// aplica los comprobantes al dataset (en memoria). Devuelve el mismo dataset.
+function compAplicarDataset(ds){
+  if(!Array.isArray(ds)) return ds;
+  const vivos = new Set(((COMP && COMP.items) || []).map(c=>c.id));
+  // 1) deshacer marcas de comprobantes que ya no existen
+  for(const e of ds) for(const d of (e.dias||[])){
+    if(d.comp && !vivos.has(d.comp)){ d.obs = d.obsOrig || ''; delete d.comp; delete d.obsOrig; }
+  }
+  // 2) aplicar los vigentes
+  for(const c of ((COMP && COMP.items) || [])){
+    const T = COMP_TIPOS[c.tipo]; if(!T || !T.marca || !c.rosterNom) continue;
+    const emp = matchEmployee(c.rosterNom, ds); if(!emp) continue;
+    for(const d of (emp.dias||[])){
+      const iso = compDMYaIso(d.date);
+      if(iso < c.desde || iso > c.hasta) continue;
+      const dow = parseDateDMY(d.date).getDay(); if(dow===0 || dow===6) continue;
+      if(d.comp === c.id){ d.obs = compObs(c, d.obsOrig, emp.sector); continue; }
+      if(d.comp) continue; // ya lo marcó otro comprobante
+      const cat = classifyDia(d.obs, emp.sector);
+      if(cat==='FERIADO' || cat==='VACACIONES') continue;
+      if(toMin(d.total) > 0) continue; // vino a trabajar: no se pisa
+      d.obsOrig = d.obs || ''; d.obs = compObs(c, d.obsOrig, emp.sector); d.comp = c.id;
+    }
+  }
+  return ds;
+}
+// días del comprobante en la grilla: marcados / con horas trabajadas (conflicto) / todavía sin datos de Lenox
+function compEstadoDias(c){
+  const out = { marcados:0, trabajados:[], sinDatos:0 };
+  if(!DATASET || !c.rosterNom) return out;
+  const emp = matchEmployee(c.rosterNom, DATASET);
+  const dias = emp ? emp.dias : [];
+  for(let f = compIsoAFecha(c.desde); f <= compIsoAFecha(c.hasta); f.setDate(f.getDate()+1)){
+    const dow = f.getDay(); if(dow===0 || dow===6) continue;
+    const dmy = `${String(f.getDate()).padStart(2,'0')}/${String(f.getMonth()+1).padStart(2,'0')}/${f.getFullYear()}`;
+    const d = dias.find(x=>x.date===dmy);
+    if(!d){ out.sinDatos++; continue; }
+    if(d.comp===c.id) out.marcados++;
+    else if(toMin(d.total) > 0) out.trabajados.push(dmy.slice(0,5));
+  }
+  return out;
+}
+async function compArchivoDataURL(file){
+  const leer = f => new Promise((res, rej)=>{ const r = new FileReader(); r.onload = ()=>res(String(r.result)); r.onerror = rej; r.readAsDataURL(f); });
+  if(/^image\//.test(file.type) && file.size > 900*1024){
+    try{ // fotos grandes: se achican a 1600 px en JPEG
+      const url = await leer(file);
+      const img = await new Promise((res, rej)=>{ const i = new Image(); i.onload = ()=>res(i); i.onerror = rej; i.src = url; });
+      const k = Math.min(1, 1600/Math.max(img.width, img.height));
+      const cv = document.createElement('canvas'); cv.width = Math.round(img.width*k); cv.height = Math.round(img.height*k);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      return { data: cv.toDataURL('image/jpeg', 0.85), nombre: file.name.replace(/\.[^.]+$/, '') + '.jpg', tipo:'image/jpeg' };
+    }catch(e){ /* si falla, va el original */ }
+  }
+  return { data: await leer(file), nombre: file.name, tipo: file.type || 'application/octet-stream' };
+}
+function compValidarArchivos(files){
+  const L = Array.from(files||[]);
+  if(L.length > COMP_MAX_ARCH) return `Se pueden adjuntar hasta ${COMP_MAX_ARCH} archivos por carga.`;
+  for(const f of L){
+    if(!/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(f.type) && !/\.(pdf|jpe?g|png|webp)$/i.test(f.name)) return `"${f.name}": solo PDF o foto (JPG, PNG).`;
+    if(f.type==='application/pdf' || /\.pdf$/i.test(f.name)){ if(f.size > COMP_MAX_MB*1024*1024) return `"${f.name}" pesa más de ${COMP_MAX_MB} MB.`; }
+    else if(f.size > 15*1024*1024) return `"${f.name}" es demasiado grande.`;
+  }
+  return '';
+}
+// guarda una carga nueva. datos = {p, desde, hasta, tipo, motivo, files}
+async function compGuardar(datos){
+  const { p, desde, hasta, tipo, motivo, files } = datos;
+  const id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2,5);
+  const archivos = [];
+  let n = 0;
+  for(const f of Array.from(files||[])){
+    n++;
+    const a = await compArchivoDataURL(f);
+    if(a.data.length > 6*1024*1024) throw new Error(`"${f.name}" quedó demasiado pesado para guardar.`);
+    const fid = `comp_${id}_${n}`;
+    const ok = await guardarFilaSupabase(fid, { comp:id, pid:p.id, nombre:a.nombre, tipo:a.tipo, data:a.data, subido:new Date().toISOString() });
+    if(!ok) throw new Error(`No se pudo subir "${f.name}". Revisá la conexión.`);
+    archivos.push({ fid, nombre:a.nombre, tipo:a.tipo });
+  }
+  const item = { id, pid:p.id, nombre:p.nombre, legajo:p.legajo, rosterNom:compRosterNom(p), desde, hasta, tipo, motivo:motivo||'', archivos,
+                 ...quienModifico() };
+  const cur = await leerFilaSupabase(COMP_ROW_ID) || { items:[] };
+  cur.items = Array.isArray(cur.items) ? cur.items : [];
+  cur.items.push(item);
+  if(!await guardarFilaSupabase(COMP_ROW_ID, cur)) throw new Error('No se pudo guardar la carga. Probá de nuevo.');
+  COMP = cur;
+  registrarCambio('Personal', 'Comprobante de ausencia', `${p.nombre} · ${fmtFechaISO(desde)}${hasta!==desde?' al '+fmtFechaISO(hasta):''} · ${(COMP_TIPOS[tipo]||{}).t||tipo}${archivos.length?` · ${archivos.length} archivo(s)`:''}`);
+  await compRefrescarGrilla();
+  return item;
+}
+async function compAgregarArchivos(cid, files){
+  const cur = await leerFilaSupabase(COMP_ROW_ID) || { items:[] };
+  const it = (cur.items||[]).find(x=>x.id===cid); if(!it) throw new Error('No se encontró la carga.');
+  it.archivos = it.archivos || [];
+  if(it.archivos.length + files.length > COMP_MAX_ARCH) throw new Error(`Máximo ${COMP_MAX_ARCH} archivos por carga.`);
+  let n = it.archivos.reduce((m,a)=>Math.max(m, Number(String(a.fid).split('_').pop())||0), 0);
+  for(const f of Array.from(files)){
+    n++;
+    const a = await compArchivoDataURL(f);
+    const fid = `comp_${cid}_${n}`;
+    if(!await guardarFilaSupabase(fid, { comp:cid, pid:it.pid, nombre:a.nombre, tipo:a.tipo, data:a.data, subido:new Date().toISOString() })) throw new Error(`No se pudo subir "${f.name}".`);
+    it.archivos.push({ fid, nombre:a.nombre, tipo:a.tipo });
+  }
+  if(!await guardarFilaSupabase(COMP_ROW_ID, cur)) throw new Error('No se pudo guardar. Probá de nuevo.');
+  COMP = cur;
+  registrarCambio('Personal', 'Comprobante agregado', `${it.nombre} · ${fmtFechaISO(it.desde)} · ${files.length} archivo(s)`);
+}
+async function compBorrar(cid){
+  const cur = await leerFilaSupabase(COMP_ROW_ID) || { items:[] };
+  const it = (cur.items||[]).find(x=>x.id===cid); if(!it) return false;
+  cur.items = cur.items.filter(x=>x.id!==cid);
+  if(!await guardarFilaSupabase(COMP_ROW_ID, cur)){ alert('No se pudo borrar. Probá de nuevo.'); return false; }
+  COMP = cur;
+  for(const a of (it.archivos||[])){ try{ await guardarFilaSupabase(a.fid, { borrado:true, comp:cid, fecha:new Date().toISOString() }); }catch(e){} }
+  registrarCambio('Personal', 'Comprobante borrado', `${it.nombre} · ${fmtFechaISO(it.desde)}${it.hasta!==it.desde?' al '+fmtFechaISO(it.hasta):''} · ${(COMP_TIPOS[it.tipo]||{}).t||it.tipo}`);
+  await compRefrescarGrilla();
+  return true;
+}
+// re-aplica al dataset y lo guarda (así queda igual para todos, aunque no lean comprobantes)
+async function compRefrescarGrilla(){
+  try{ const ds = await loadDataset(); if(ds) DATASET = ds; }catch(e){}
+  if(!DATASET) return;
+  compAplicarDataset(DATASET);
+  try{ await saveDataset(DATASET); }catch(e){}
+  try{ recomputeAndRender(); }catch(e){}
+}
+async function compVerArchivo(fid){
+  const w = window.open('', '_blank');
+  try{
+    const a = await leerFilaSupabase(fid);
+    if(!a || !a.data){ if(w) w.close(); alert('No se encontró el archivo.'); return; }
+    const bin = atob(a.data.split(',')[1]), u = new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([u], { type:a.tipo || 'application/octet-stream' }));
+    if(w) w.location = url; else location.href = url;
+  }catch(e){ if(w) w.close(); alert('No se pudo abrir el archivo.'); }
+}
+// certificados que mandó la persona desde Mi Spotsline (avisos de ausencia)
+async function compDelPortal(pid){
+  try{
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?id=like.rrhh_sol_*&select=id,valor`, { headers:{ apikey:SUPABASE_KEY, Authorization:`Bearer ${SUPABASE_KEY}` } });
+    if(!res.ok) return [];
+    return (await res.json()).map(r=>({ ...(r.valor||{}), id:r.id })).filter(v=>v.pid===pid && v.tipo==='ausencia');
+  }catch(e){ return []; }
+}
+const compFechaCorta = iso => { const [y,m,d] = String(iso).split('-'); return `${d}/${m}/${String(y).slice(2)}`; };
+async function compFicha(p){
+  const box = document.getElementById('fichaComp'); if(!box) return;
+  const [_, portal] = await Promise.all([compCargar(), compDelPortal(p.id)]);
+  if(!document.getElementById('fichaComp')) return;
+  const carga = compPuedeCargar();
+  const propios = (COMP.items||[]).filter(c=>c.pid===p.id).map(c=>({ k:'rrhh', desde:c.desde, c }));
+  const delPortal = portal.map(v=>({ k:'portal', desde:(v.datos||{}).desde || String(v.creado||'').slice(0,10), v }));
+  const lista = [...propios, ...delPortal].sort((a,b)=>String(b.desde).localeCompare(String(a.desde)));
+  const rn = compRosterNom(p);
+  const fila = x=>{
+    if(x.k==='portal'){
+      const v = x.v, d = v.datos||{}, L = v.adjuntos||[];
+      return `<li ${v.estado==='cancelada'?'style="opacity:.55"':''}><b>${compFechaCorta(d.desde)}${d.hasta&&d.hasta!==d.desde?' al '+compFechaCorta(d.hasta):''}</b> · aviso desde Mi Spotsline${d.motivo?' · '+escHtml(d.motivo):''}${v.estado==='cancelada'?' (cancelado)':''}
+        <br>${L.length ? L.map(a=>`<a href="#" class="adj-link" data-adjver="${escHtml(a.id)}">📎 ${escHtml(a.nombre)}</a>`).join(' · ') : '<span class="ficha-vacio">sin certificado</span>'}</li>`;
+    }
+    const c = x.c, T = COMP_TIPOS[c.tipo]||{t:c.tipo}, est = compEstadoDias(c);
+    const nota = !T.marca ? '' : !c.rosterNom ? ' <span class="muted">· no figura en la grilla de Lenox</span>'
+      : `<span class="muted"> · ${est.marcados} día(s) marcado(s) en la grilla${est.sinDatos?` · ${est.sinDatos} todavía sin datos de Lenox`:''}</span>${est.trabajados.length?`<br><span style="color:var(--amber)">⚠ Fichó y trabajó el ${est.trabajados.join(', ')}: esos días no se cambiaron.</span>`:''}`;
+    return `<li><b>${compFechaCorta(c.desde)}${c.hasta!==c.desde?' al '+compFechaCorta(c.hasta):''}</b> · ${escHtml(T.corto||T.t)}${c.motivo?' · '+escHtml(c.motivo):''}${nota}
+      <br>${(c.archivos||[]).length ? c.archivos.map(a=>`<a href="#" class="adj-link" data-compver="${escHtml(a.fid)}">📎 ${escHtml(a.nombre)}</a>`).join(' · ') : '<span class="ficha-vacio">sin archivo</span>'}
+      <span class="muted" style="font-size:11px"> · cargó ${escHtml(c.por||'—')} el ${new Date(c.fecha).toLocaleDateString('es-AR')}</span>
+      ${carga?` <button class="pol-mini" data-compmas="${c.id}">+ archivo</button> <button class="pol-mini" data-compborrar="${c.id}">Borrar</button>`:''}</li>`;
+  };
+  const hoy = new Date().toISOString().slice(0,10);
+  box.innerHTML = `<h4>Ausencias y comprobantes</h4>
+    ${lista.length ? `<ul class="comp-lista">${lista.map(fila).join('')}</ul>` : '<div class="ficha-vacio">No hay ausencias con comprobante cargadas.</div>'}
+    ${carga ? `<div style="margin-top:8px"><button class="btn secondary small" id="compNuevoBtn">+ Cargar ausencia con comprobante</button></div>
+    <div id="compForm" class="comp-form" style="display:none">
+      <div class="row2"><div class="field"><label>Desde</label><input type="date" id="compDesde" value="${hoy}"></div>
+        <div class="field"><label>Hasta</label><input type="date" id="compHasta" value="${hoy}"></div></div>
+      <div class="field"><label>Tipo</label><select id="compTipo">${Object.entries(COMP_TIPOS).map(([k,v])=>`<option value="${k}">${escHtml(v.t)}</option>`).join('')}</select></div>
+      <div class="field"><label>Motivo / detalle (opcional)</label><input type="text" id="compMotivo" maxlength="200" placeholder="Ej.: certificado médico, ART, turno, examen…"></div>
+      <div class="field"><label>Comprobante (PDF o foto, hasta ${COMP_MAX_ARCH})</label><input type="file" id="compArch" multiple accept="application/pdf,.pdf,image/jpeg,image/png,image/webp"></div>
+      ${rn ? '' : '<div class="usr-hint">Esta persona no figura en la grilla de Lenox: se guarda el comprobante pero no se marca ningún día.</div>'}
+      <div class="usr-hint" id="compAviso"></div>
+      <div class="modal-actions" style="padding:0; border:0"><button class="btn secondary small" id="compCancelar">Cancelar</button><button class="btn small" id="compGuardarBtn">Guardar</button></div>
+    </div>
+    <input type="file" id="compMasArch" multiple accept="application/pdf,.pdf,image/jpeg,image/png,image/webp" style="display:none">` : ''}`;
+  if(!carga) return;
+  const $ = i=>document.getElementById(i);
+  $('compNuevoBtn').onclick = ()=>{ $('compForm').style.display = ''; $('compNuevoBtn').style.display = 'none'; };
+  $('compCancelar').onclick = ()=>{ $('compForm').style.display = 'none'; $('compNuevoBtn').style.display = ''; };
+  $('compDesde').onchange = ()=>{ if($('compHasta').value < $('compDesde').value) $('compHasta').value = $('compDesde').value; };
+  $('compGuardarBtn').onclick = async ()=>{
+    const desde = $('compDesde').value, hasta = $('compHasta').value, tipo = $('compTipo').value, motivo = $('compMotivo').value.trim(), files = $('compArch').files;
+    const av = $('compAviso');
+    if(!desde || !hasta){ av.textContent = 'Completá las fechas.'; return; }
+    if(hasta < desde){ av.textContent = '"Hasta" no puede ser anterior a "Desde".'; return; }
+    if((compIsoAFecha(hasta) - compIsoAFecha(desde))/86400000 > 366){ av.textContent = 'El rango es demasiado largo (más de un año).'; return; }
+    const err = compValidarArchivos(files); if(err){ av.textContent = err; return; }
+    if(!files.length && !confirm('No adjuntaste ningún comprobante. ¿Guardar igual? (se puede agregar el archivo después)')) return;
+    const b = $('compGuardarBtn'); b.disabled = true; b.textContent = 'Guardando…'; av.textContent = '';
+    try{ await compGuardar({ p, desde, hasta, tipo, motivo, files }); await compFicha(p); }
+    catch(e){ av.textContent = e.message || 'No se pudo guardar.'; b.disabled = false; b.textContent = 'Guardar'; }
+  };
+  box.onclick = async e=>{
+    const ver = e.target.closest('[data-compver]'), bor = e.target.closest('[data-compborrar]'), mas = e.target.closest('[data-compmas]');
+    if(ver){ e.preventDefault(); compVerArchivo(ver.dataset.compver); return; }
+    if(bor){
+      const c = (COMP.items||[]).find(x=>x.id===bor.dataset.compborrar); if(!c) return;
+      if(!confirm(`¿Borrar la carga del ${fmtFechaISO(c.desde)}${c.hasta!==c.desde?' al '+fmtFechaISO(c.hasta):''} y sus archivos?${COMP_TIPOS[c.tipo]&&COMP_TIPOS[c.tipo].marca?' Los días vuelven a quedar como los trajo Lenox.':''}`)) return;
+      if(await compBorrar(c.id)) compFicha(p);
+      return;
+    }
+    if(mas){
+      const inp = $('compMasArch');
+      inp.onchange = async ()=>{ const fs = inp.files; const err = compValidarArchivos(fs); if(err){ alert(err); inp.value=''; return; }
+        try{ await compAgregarArchivos(mas.dataset.compmas, fs); }catch(er){ alert(er.message||'No se pudo subir.'); } inp.value=''; compFicha(p); };
+      inp.click();
+    }
+  };
+}
+
+// =====================================================================
 // ====== DOCUMENTACIÓN (reglamentos internos y otros documentos de consulta) ======
 // Los dos reglamentos vienen dentro del panel. Quien tenga el permiso "documentos" puede subir
 // más PDFs (se guardan en el almacenamiento compartido, fila 'documentos_v1' + una fila por archivo)
@@ -10393,11 +10760,12 @@ async function initDocs(){
 let _ultimaAnotacion = 0;
 const _guardadosSinAnotar = [];
 const ETQ_FILAS = { dataset_v1:'Asistencia (Lenox / novedades)', personal_v1:'Personal', personal_datos_v1:'Datos personales', usuarios_v1:'Usuarios',
-  polivalencia_v1:'Polivalencia', pantalla_v1:'Pantalla', organigrama_v1:'Organigrama', documentos_v1:'Documentación', mejoras_v1:'Pedidos de mejora', robot_status:'Robot Lenox' };
+  polivalencia_v1:'Polivalencia', pantalla_v1:'Pantalla', organigrama_v1:'Organigrama', documentos_v1:'Documentación', mejoras_v1:'Pedidos de mejora', robot_status:'Robot Lenox', comprobantes_v1:'Comprobantes de ausencia' };
 function etiquetaFila(id){
   if(ETQ_FILAS[id]) return ETQ_FILAS[id];
   if(/^premio_/.test(id)) return 'Premio cuatrimestral';
   if(/^doc_/.test(id)) return 'Documentación (archivo)';
+  if(/^comp_/.test(id)) return 'Comprobantes de ausencia (archivo)';
   if(/vac/i.test(id)) return 'Vacaciones';
   if(/ropa/i.test(id)) return 'Entrega de ropa';
   return id;
