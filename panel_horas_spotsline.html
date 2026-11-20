@@ -1309,6 +1309,7 @@
         <label class="note" style="display:flex; align-items:center; gap:5px;">Hasta <input type="date" id="vacCalHasta" style="width:auto;"></label>
         <label class="chk"><input type="checkbox" id="vacCalSolo" checked> Solo quienes tienen vacaciones en esas fechas</label>
         <button class="btn secondary small" id="vacCalLimpiar">Limpiar filtros</button>
+        <button class="btn secondary small" id="vacCalImprimir" title="Imprime o guarda en PDF (A4 apaisado) lo que muestra el calendario con los filtros elegidos">🖨 Imprimir / PDF</button>
         <span class="note" id="vacCalInfo"></span>
       </div>
       <div class="cal-legend">
@@ -6626,6 +6627,125 @@ const Vac = (function(){
     const dias = preset==='semana' ? 7 : preset==='mes' ? 31 : daysBetweenInclusive(PERIOD_START, PERIOD_END);
     return Math.max(3, Math.min(140, w / dias));
   }
+  function calFiltros(){
+    return { ger:$('vacCalGer').value, sec:$('vacCalSec').value, q:($('vacCalPers').value||'').toLowerCase().trim(), d:$('vacCalDesde').value, h:$('vacCalHasta').value, solo:$('vacCalSolo').checked };
+  }
+  function calFiltrar(todos, F){
+    const enRango = s => (!F.d || s.hasta >= F.d) && (!F.h || s.desde <= F.h);
+    return todos.filter(e=>(!F.ger || e.gerencia===F.ger) && (!F.sec || e.sector===F.sec) && (!F.q || `${e.nombre} ${e.legajo}`.toLowerCase().includes(F.q)))
+      .filter(e=>!(F.solo && (F.d || F.h)) || solicitudes.some(s=>s.pid===e.id && enRango(s)));
+  }
+  // imprime / PDF el calendario tal como está filtrado (A4 apaisado, fondo blanco)
+  function imprimirCalendario(){
+    const F = calFiltros();
+    const pS = fmtDateISO(PERIOD_START), pE = fmtDateISO(PERIOD_END);
+    const dI = F.d && F.d > pS ? F.d : pS, dF = F.h && F.h < pE ? F.h : pE;
+    if(dF < dI){ alert('El rango de fechas elegido no cae dentro del ciclo seleccionado.'); return; }
+    const lista = calFiltrar(empleados(), F);
+    if(!lista.length){ alert('Nadie coincide con los filtros elegidos: no hay nada para imprimir.'); return; }
+    const w = window.open('', '_blank');
+    if(!w){ alert('El navegador bloqueó la ventana de impresión. Permití ventanas emergentes para este sitio.'); return; }
+    const D0 = parseISO(dI), N = daysBetweenInclusive(D0, parseISO(dF));
+    const ix = iso => Math.round((parseISO(iso)-D0)/86400000);
+    const pc = i => (i/N*100).toFixed(3) + '%';
+    const TRACK_MM = 216;   // ancho aproximado de la franja de días en A4 apaisado
+    const threshold = Number($('vacThreshold').value || 1);
+    const diaN = i => { const d = new Date(D0); d.setDate(d.getDate()+i); return d; };
+    // encabezado: meses y días
+    let meses = '', dias = '';
+    for(let i=0;i<N;){
+      const d = diaN(i), finMes = new Date(d.getFullYear(), d.getMonth()+1, 0);
+      const j = Math.min(N-1, i + Math.round((finMes-d)/86400000));
+      const anchoMm = (j-i+1)/N*TRACK_MM;
+      meses += `<div class="mes" style="left:${pc(i)}; width:${pc(j-i+1)}">${anchoMm>14 ? `${d.toLocaleDateString('es-AR',{month:anchoMm>30?'long':'short'}).replace('.','')} ${String(d.getFullYear()).slice(2)}` : ''}</div>`;
+      i = j+1;
+    }
+    const LETRA = ['D','L','M','M','J','V','S'], cadaDia = N<=45;
+    const grad = [];   // fondo de fines de semana y feriados (un solo degradado por fila)
+    for(let i=0;i<N;i++){
+      const d = diaN(i), dow = d.getDay(), iso = fmtDateISO(d), fer = feriados.includes(iso);
+      if(dow===0 || dow===6 || fer){ const c = fer ? '#f6dede' : '#ececec'; grad.push(`transparent ${pc(i)}, ${c} ${pc(i)}, ${c} ${pc(i+1)}, transparent ${pc(i+1)}`); }
+      if(cadaDia || dow===1) dias += `<div class="dia" style="left:${pc(i)}; width:${pc(cadaDia?1:Math.min(7,N-i))}; text-align:${cadaDia?'center':'left'}">${d.getDate()}${cadaDia?`<br>${LETRA[dow]}`:''}</div>`;
+    }
+    const bg = grad.length ? `background-image:linear-gradient(to right, ${grad.join(', ')});` : '';
+    const lineasMes = []; for(let i=1;i<N;i++) if(diaN(i).getDate()===1) lineasMes.push(`<div class="lm" style="left:${pc(i)}"></div>`);
+    const lm = lineasMes.join('');
+    // filas por sector
+    const sectores = {}; lista.forEach(e=>{ (sectores[e.sector] = sectores[e.sector]||[]).push(e); });
+    let filas = '', totPers = 0, totSol = 0;
+    Object.keys(sectores).sort().forEach(sec=>{
+      const emps = sectores[sec].sort((a,b)=>a.nombre.localeCompare(b.nombre));
+      const cnt = new Array(N).fill(0);
+      const solsDe = e => solicitudes.filter(s=>s.pid===e.id && s.hasta>=dI && s.desde<=dF);
+      emps.forEach(e=>solsDe(e).forEach(s=>{ for(let i=Math.max(0,ix(s.desde)); i<=Math.min(N-1,ix(s.hasta)); i++) cnt[i]++; }));
+      const maxOv = Math.max(0, ...cnt);
+      filas += `<tr class="sec"><td class="lbl">${escHtml(sec)} <span class="mut">(${emps.length})</span>${maxOv>threshold?` <span class="ov">⚠ hasta ${maxOv} el mismo día</span>`:''}</td><td class="trk" style="${bg}">${lm}</td></tr>`;
+      emps.forEach(e=>{
+        totPers++;
+        let barras = '';
+        solsDe(e).forEach(s=>{
+          totSol++;
+          const si = Math.max(0, ix(s.desde)), ei = Math.min(N-1, ix(s.hasta));
+          let conf = false; for(let i=si;i<=ei;i++) if(cnt[i]>threshold){ conf = true; break; }
+          const x = estadoSol(s), mm = (ei-si+1)/N*TRACK_MM;
+          const txt = mm>30 ? `${fmtDisplay(s.desde).slice(0,5)} → ${fmtDisplay(s.hasta).slice(0,5)} · ${s.dias}d` : mm>6 ? `${s.dias}d` : '';
+          const cls = conf ? 'conf' : x.k==='falta' ? 'falta' : x.k==='excep' ? 'excep' : 'ok';
+          barras += `<div class="bar ${cls}" style="left:${pc(si)}; width:${pc(ei-si+1)}">${txt}</div>`;
+        });
+        filas += `<tr><td class="lbl">${escHtml(e.nombre)}${e.legajo!=null&&e.legajo!==''?` <span class="mut">· ${escHtml(String(e.legajo))}</span>`:''}</td><td class="trk" style="${bg}">${lm}${barras}</td></tr>`;
+      });
+    });
+    const filtrosTxt = [
+      F.ger ? `Área: ${F.ger}` : 'Todas las áreas',
+      F.sec ? `Sector: ${F.sec}` : 'Todos los sectores',
+      F.q ? `Persona: "${$('vacCalPers').value.trim()}"` : '',
+      `Del ${fmtDisplay(dI)} al ${fmtDisplay(dF)}`,
+      (F.solo && (F.d || F.h)) ? 'solo quienes tienen vacaciones en esas fechas' : '',
+    ].filter(Boolean).join(' · ');
+    const css = `@page{size:A4 landscape;margin:8mm}
+      *{box-sizing:border-box; -webkit-print-color-adjust:exact; print-color-adjust:exact}
+      body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:0;font-size:9px}
+      .top{display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:6px}
+      h1{font-size:15px;margin:0 0 2px} .sub{font-size:10px;color:#333} .pie{font-size:8.5px;color:#666;margin-top:2px}
+      .top img{height:34px}
+      .ley{display:flex; gap:14px; flex-wrap:wrap; font-size:8.5px; color:#333; margin:4px 0 6px}
+      .ley i{display:inline-block; width:14px; height:8px; border-radius:2px; vertical-align:middle; margin-right:4px}
+      table{width:100%; border-collapse:collapse; table-layout:fixed}
+      thead{display:table-header-group} tr{break-inside:avoid; page-break-inside:avoid}
+      col.c1{width:52mm}
+      td{border-top:1px solid #ddd; padding:0; height:15px; vertical-align:middle}
+      td.lbl{padding:1px 4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; border-right:1px solid #bbb}
+      td.trk{position:relative}
+      thead td{border-top:0; background:#f4f4f4}
+      thead td.trk{height:16px} thead tr.d td.trk{height:${cadaDia?20:13}px; border-bottom:1px solid #999}
+      .mes{position:absolute; top:0; bottom:0; border-left:1px solid #999; font-weight:bold; padding:2px 3px; overflow:hidden; white-space:nowrap; text-transform:capitalize}
+      .dia{position:absolute; top:0; bottom:0; font-size:7px; line-height:9px; color:#444; padding-top:1px; overflow:hidden; white-space:nowrap; ${cadaDia?'':'border-left:1px solid #ccc; padding-left:1px;'}}
+      tr.sec td{background-color:#e9eef6; font-weight:bold; height:14px}
+      tr.sec td.trk{background-blend-mode:multiply}
+      .mut{color:#777; font-weight:normal} .ov{color:#c62828}
+      .lm{position:absolute; top:0; bottom:0; border-left:1px solid #aaa}
+      .bar{position:absolute; top:2px; bottom:2px; border-radius:2px; color:#fff; font-size:7px; line-height:10px; padding:0 2px; white-space:nowrap; overflow:hidden; min-width:1.5px}
+      .bar.ok{background:#2f6fd6} .bar.excep{background:#e0a100; color:#111} .bar.conf{background:#d32f2f}
+      .bar.falta{background:#fff; border:1.2px dashed #d32f2f; color:#c62828}
+      .tot{font-size:8.5px; color:#555; margin-top:6px}`;
+    let logo = ''; try{ logo = `<img src="data:image/png;base64,${LOGO_SPL_NEGRO}" alt="">`; }catch(err){}
+    const usr = (ACCESO && ACCESO.usuario && ACCESO.usuario.nombre) ? ` por ${ACCESO.usuario.nombre}` : '';
+    w.document.open();
+    w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Calendario de vacaciones ${cicloLbl(CICLO)}</title><style>${css}</style></head><body>
+      <div class="top"><div><h1>Calendario de vacaciones — Ciclo ${cicloLbl(CICLO)}</h1><div class="sub">${escHtml(filtrosTxt)}</div>
+        <div class="pie">Impreso el ${new Date().toLocaleDateString('es-AR')}${escHtml(usr)} desde el Panel de RRHH</div></div>${logo}</div>
+      <div class="ley"><span><i style="background:#2f6fd6"></i>Autorizada</span><span><i style="background:#e0a100"></i>Autorizada con observaciones</span>
+        <span><i style="background:#fff; border:1.2px dashed #d32f2f"></i>Falta autorizar</span><span><i style="background:#d32f2f"></i>Superposición en el mismo sector (más de ${threshold} el mismo día)</span>
+        <span><i style="background:#ececec"></i>Fin de semana</span><span><i style="background:#f6dede"></i>Feriado</span></div>
+      <table><colgroup><col class="c1"><col></colgroup>
+        <thead><tr><td class="lbl"><b>Sector / persona</b></td><td class="trk">${meses}</td></tr>
+        <tr class="d"><td class="lbl mut">${cadaDia?'Día':'Lunes'}</td><td class="trk">${dias}</td></tr></thead>
+        <tbody>${filas}</tbody></table>
+      <div class="tot">${totPers} persona(s) · ${totSol} solicitud(es) en el período impreso</div>
+      <script>window.onload=()=>{ setTimeout(()=>window.print(),200); }<\/script></body></html>`);
+    w.document.close();
+    registrarCambio('Vacaciones', 'Calendario impreso', filtrosTxt);
+  }
   function renderCalendario(){
     const wrap = $('vacCalWrap');
     const totalDays = daysBetweenInclusive(PERIOD_START, PERIOD_END);
@@ -6634,15 +6754,13 @@ const Vac = (function(){
     const prevScroll = (wrap.firstElementChild && wrap.firstElementChild.scrollLeft) || 0, prevPpd = ZOOM._ultimo || ppd;
     const threshold = Number($('vacThreshold').value || 1);
     // filtros: área (gerencia), sector, persona y fechas
-    const F = { ger:$('vacCalGer').value, sec:$('vacCalSec').value, q:($('vacCalPers').value||'').toLowerCase().trim(), d:$('vacCalDesde').value, h:$('vacCalHasta').value, solo:$('vacCalSolo').checked };
+    const F = calFiltros();
     const todos = empleados();
     const opts = (sel, vals, todosTxt) => { const v = sel.value; sel.innerHTML = `<option value="">${todosTxt}</option>` + vals.map(x=>`<option ${x===v?'selected':''}>${escHtml(x)}</option>`).join(''); };
     opts($('vacCalGer'), [...new Set(todos.map(e=>e.gerencia).filter(Boolean))].sort(), 'Todas las áreas');
     opts($('vacCalSec'), [...new Set(todos.filter(e=>!F.ger || e.gerencia===F.ger).map(e=>e.sector).filter(Boolean))].sort(), 'Todos los sectores');
     if(F.sec && !$('vacCalSec').value) F.sec = '';
-    const enRango = s => (!F.d || s.hasta >= F.d) && (!F.h || s.desde <= F.h);
-    const lista = todos.filter(e=>(!F.ger || e.gerencia===F.ger) && (!F.sec || e.sector===F.sec) && (!F.q || `${e.nombre} ${e.legajo}`.toLowerCase().includes(F.q)))
-      .filter(e=>!(F.solo && (F.d || F.h)) || solicitudes.some(s=>s.pid===e.id && enRango(s)));
+    const lista = calFiltrar(todos, F);
     const filtrando = F.ger || F.sec || F.q || F.d || F.h;
     $('vacCalInfo').textContent = filtrando ? `${lista.length} de ${todos.length} persona(s)` + ((F.d && (F.d < fmtDateISO(PERIOD_START) || F.d > fmtDateISO(PERIOD_END))) ? ' · la fecha "desde" es de otro ciclo: cambiá el ciclo arriba' : '') : '';
     const sectors = {}; lista.forEach(e=>{ (sectors[e.sector] = sectors[e.sector]||[]).push(e); });
@@ -6981,6 +7099,7 @@ const Vac = (function(){
     ['vacCalGer','vacCalSec','vacCalSolo'].forEach(id=>$(id).addEventListener('change', renderCalendario));
     $('vacCalPers').addEventListener('input', renderCalendario);
     ['vacCalDesde','vacCalHasta'].forEach(id=>$(id).addEventListener('change', ()=>{ ZOOM._irRango = true; renderCalendario(); }));
+    $('vacCalImprimir').addEventListener('click', imprimirCalendario);
     $('vacCalLimpiar').addEventListener('click', ()=>{ ['vacCalGer','vacCalSec','vacCalPers','vacCalDesde','vacCalHasta'].forEach(id=>$(id).value=''); $('vacCalSolo').checked = true; renderCalendario(); });
     window.addEventListener('resize', ()=>{ if($('vtab-calendario').classList.contains('active') && ZOOM.preset && !ZOOM._manual) { ZOOM.ppd = 0; renderCalendario(); } });
     try{ $('vacLogo').src = 'data:image/png;base64,' + LOGO_SPL_BLANCO; }catch(err){}
