@@ -49,6 +49,8 @@
   .tile .n{font:700 26px var(--mono);color:var(--yellow)}
   .tile.big{grid-column:span 2;border-top:3px solid var(--yellow)}
   .ico{font-size:22px;line-height:1}
+  .aviso.ok{background:rgba(127,176,105,.13);border-color:rgba(127,176,105,.55)} .aviso.no{background:rgba(229,99,111,.12);border-color:rgba(229,99,111,.5)}
+  .aviso .acc{display:flex;gap:8px;margin-top:8px} .aviso .acc .btn{margin:0;padding:8px 12px;font-size:13.5px;width:auto}
   .aviso{background:var(--yellow-dim);border:1px solid rgba(245,196,0,.45);border-radius:12px;padding:12px 14px;margin-bottom:10px;font-size:14.5px;line-height:1.45}
   .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
   .stat{background:var(--panel-2);border-radius:10px;padding:10px 8px;text-align:center}
@@ -240,6 +242,8 @@ async function cargarYMostrar(toast){
     await cargarProduccion();
     if(r.debe_cambiar && S.clave){ pantallaClave(true); return; }
     if(!r.empleado){ $('#app').innerHTML = `<div class="card top"><h2>Sin datos</h2><p class="muted">Todavía no hay información tuya publicada. Avisale a RRHH.</p><button class="btn sec" onclick="salir()">Salir</button></div>`; return; }
+    await pushEstado();
+    if(PUSH.estado==='activo' && PUSH.sub) pushAnotar(PUSH.sub).catch(()=>{});
     mostrar(S.vista || 'inicio', toast);
   }catch(e){
     if(e.message==='sesion') return;
@@ -261,7 +265,7 @@ function cabecera(){
 }
 function pie(){
   return `<div class="pie">${S.cfg.contacto ? esc(S.cfg.contacto)+'<br>' : ''}${S.data.actualizado ? 'Saldos y datos actualizados al '+esc(fmtFH(S.data.actualizado)) : ''}<br>
-    <button class="btn link" style="width:auto;display:inline" onclick="mostrar('clave')">Cambiar mi clave</button></div>`;
+    <button class="btn link" style="width:auto;display:inline" onclick="mostrar('clave')">Cambiar mi clave</button>${pushPie()}</div>`;
 }
 function mostrar(v, toast){
   if(v!=='escanear') pararQR();
@@ -282,6 +286,7 @@ function vInicio(){
   $('#app').innerHTML = cabecera() +
     (S.data.debe_cambiar ? `<div class="aviso">🔒 Todavía entrás con tu DNI. <button class="btn" style="margin-top:8px" onclick="mostrar('clave')">Elegir mi PIN</button></div>` : '') +
     avisosVigentes().map(a=>`<div class="aviso">📢 ${esc(a.texto)}</div>`).join('') +
+    avisosVacHtml() + pushHtml() +
     `<div class="grid">
       <button class="tile big" onclick="mostrar('vacaciones')"><div><div class="t">🏖️ Mis vacaciones</div><div class="s">Ciclo ${esc(v.lbl||'')} · ${esc(v.periodo||'')}</div></div>
         <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:8px"><div><div class="n">${act.restante!=null?esc(act.restante):'—'}</div><div class="s">días para pedir este ciclo</div></div>
@@ -296,6 +301,76 @@ function vInicio(){
     </div>` + (recibosUrl() && S.cfg.recibosTexto ? `<div class="info">🧾 ${esc(S.cfg.recibosTexto)}</div>` : '') + pie();
 }
 
+// aviso en Inicio cuando el jefe autoriza (o rechaza) vacaciones: se ve 15 días o hasta tocar "Entendido"
+function vacVistos(){ try{ return JSON.parse(localStorage.getItem('spl.vacVistos')||'{}'); }catch(e){ return {}; } }
+function avisosVac(){
+  const lim = Date.now() - 15*864e5, V = vacVistos();
+  return pedidos().filter(p=>p.tipo==='vacaciones' && (p.estado==='aprobada' || p.estado==='rechazada') && p.resuelto && Date.parse(p.resuelto.fecha) > lim && V[p.id]!==p.resuelto.fecha);
+}
+function avisosVacHtml(){
+  return avisosVac().map(p=>{ const d = p.datos||{}, ok = p.estado==='aprobada';
+    const cambio = ok && d.antes && (d.antes.desde!==d.desde || d.antes.hasta!==d.hasta);
+    return `<div class="aviso ${ok?'ok':'no'}">${ok?'✅':'❌'} <b>${ok?'Tus vacaciones fueron autorizadas':'Tus vacaciones no fueron autorizadas'}</b><br>${fmtFC(d.desde)} al ${fmtFC(d.hasta)} · ${esc(d.dias)} días`
+      + (cambio ? `<div style="margin-top:6px">⚠️ <b>Cambiaron las fechas.</b> Habías pedido del ${fmtFC(d.antes.desde)} al ${fmtFC(d.antes.hasta)}.</div>` : '')
+      + (!ok && p.resuelto.nota ? `<div class="small" style="margin-top:4px">${esc(p.resuelto.nota)}</div>` : '')
+      + `<div class="acc"><button class="btn" onclick="vacOk('${esc(p.id)}')">Entendido</button><button class="btn sec" onclick="mostrar('pedidos')">Ver detalle</button></div></div>`; }).join('');
+}
+function vacOk(id){ const p = pedidos().find(x=>x.id===id); if(!p) return; const V = vacVistos(); V[id] = p.resuelto.fecha; try{ localStorage.setItem('spl.vacVistos', JSON.stringify(V)); }catch(e){} mostrar('inicio'); }
+
+// ---------- AVISOS AL CELULAR (push) ----------
+// El celular se anota con rrhh_emp_push_alta; los avisos los manda la función rrhh-push de Supabase
+// cuando un pedido se aprueba, se rechaza o se responde. Funciona con la app cerrada.
+const PUSH = { ok: ('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window) && /^https:/.test(location.protocol), estado:'no', sub:null };
+const b64u = s => { const b = atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g,'+').replace(/_/g,'/')); return Uint8Array.from(b, c=>c.charCodeAt(0)); };
+const conTope = (pr, ms) => Promise.race([pr, new Promise(r=>setTimeout(()=>r(null), ms))]);
+async function pushEstado(){
+  if(!PUSH.ok){ PUSH.estado = (esIOS() && !yaInstalada()) ? 'ios' : 'no'; return PUSH.estado; }
+  if(Notification.permission==='denied'){ PUSH.estado = 'bloqueado'; return PUSH.estado; }
+  try{
+    const reg = await conTope(navigator.serviceWorker.ready, 2500);
+    const s = reg ? await reg.pushManager.getSubscription() : null;
+    PUSH.sub = s; PUSH.estado = (s && Notification.permission==='granted') ? 'activo' : 'inactivo';
+  }catch(e){ PUSH.estado = 'inactivo'; }
+  return PUSH.estado;
+}
+async function pushAnotar(s){ return rpc('rrhh_emp_push_alta', { p_token:S.token, p_sub:s.toJSON(), p_ua:navigator.userAgent.slice(0,200) }); }
+async function pushActivar(){
+  const b = document.getElementById('pushSi'); if(b){ b.disabled = true; b.textContent = 'Activando…'; }
+  try{
+    const perm = await Notification.requestPermission();
+    if(perm!=='granted'){ await pushEstado(); mostrar('inicio', perm==='denied' ? 'Los avisos quedaron bloqueados. Para activarlos, habilitá las notificaciones de este sitio en el navegador.' : ''); return; }
+    const reg = await conTope(navigator.serviceWorker.ready, 5000);
+    if(!reg) throw new Error('sw');
+    let s = await reg.pushManager.getSubscription();
+    if(!s){ const clave = await rpc('rrhh_push_clave', {}); s = await reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:b64u(String(clave)) }); }
+    const r = await pushAnotar(s);
+    if(!r || !r.ok) throw new Error('alta');
+    PUSH.sub = s; PUSH.estado = 'activo';
+    mostrar('inicio', '🔔 Listo: te vamos a avisar en este celular.');
+  }catch(e){ await pushEstado(); mostrar('inicio', 'No se pudieron activar los avisos en este celular. Probá de nuevo más tarde.'); }
+}
+async function pushDesactivar(){
+  if(!confirm('¿Dejar de recibir avisos en este celular?')) return;
+  try{ const s = PUSH.sub; if(s){ await rpc('rrhh_emp_push_baja', { p_token:S.token, p_endpoint:s.endpoint }).catch(()=>{}); await s.unsubscribe(); } }catch(e){}
+  PUSH.sub = null; PUSH.estado = 'inactivo'; mostrar('inicio', 'Avisos desactivados en este celular.');
+}
+function pushLuego(){ try{ localStorage.setItem('spl.pushNo', String(Date.now() + 15*864e5)); }catch(e){} mostrar('inicio'); }
+function pushHtml(){
+  const no = (()=>{ try{ return Number(localStorage.getItem('spl.pushNo')||0) > Date.now(); }catch(e){ return false; } })();
+  if(no) return '';
+  if(PUSH.estado==='inactivo') return `<div class="aviso">🔔 <b>Activá los avisos en este celular</b><br><span class="small">Te avisamos cuando autoricen tus vacaciones o respondan tus trámites, aunque no tengas la app abierta.</span>
+    <div class="acc"><button class="btn" id="pushSi" onclick="pushActivar()">Activar avisos</button><button class="btn sec" onclick="pushLuego()">Ahora no</button></div></div>`;
+  if(PUSH.estado==='ios') return `<div class="aviso">🔔 <b>¿Querés recibir avisos en el iPhone?</b><br><span class="small">Primero agregá Mi Spotsline a la pantalla de inicio (<b>Compartir</b> ⬆ → <b>Agregar a inicio</b>) y abrila desde ese ícono. Ahí vas a poder activar los avisos.</span>
+    <div class="acc"><button class="btn sec" onclick="pushLuego()">Entendido</button></div></div>`;
+  return '';
+}
+function pushPie(){
+  if(PUSH.estado==='activo') return `<br>🔔 Avisos activados en este celular · <button class="btn link" style="width:auto;display:inline;padding:0" onclick="pushDesactivar()">Desactivar</button>`;
+  if(PUSH.estado==='bloqueado') return `<br>🔕 Los avisos están bloqueados en este navegador (se habilitan desde la configuración del sitio).`;
+  if(PUSH.estado==='inactivo') return `<br><button class="btn link" style="width:auto;display:inline;padding:0" onclick="pushActivar()">🔔 Activar avisos en este celular</button>`;
+  return '';
+}
+if('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e=>{ if(e.data && e.data.tipo==='push' && S.token) recargar(); });
 // ---------- VACACIONES ----------
 function vVacaciones(){
   const v = E().vac || {}, a = v.actual || {};
@@ -307,7 +382,7 @@ function vVacaciones(){
       <div class="info">Disponibles = ${esc(a.corresponde??0)} días que te corresponden este ciclo${a.arrastre?` + ${esc(a.arrastre)} pendientes de ciclos anteriores`:''}. Se usan primero los días más viejos.</div>
       <button class="btn" onclick="mostrar('pedirVac')">Pedir vacaciones</button></div>
     ${pedVac.length ? `<h3>Pedidos esperando respuesta de RRHH</h3><div class="card">${pedVac.map(p=>`<div class="row"><span>${fmtFC(p.datos.desde)} al ${fmtFC(p.datos.hasta)} · ${esc(p.datos.dias)} días</span><span class="est pendiente">Pendiente</span></div>`).join('')}</div>` : ''}
-    <h3>Vacaciones cargadas</h3><div class="card">${sols.length ? sols.map(s=>`<div class="row"><span>${fmtFC(s.desde)} al ${fmtFC(s.hasta)}<br><span class="muted small">${esc(s.dias)} días · ciclo ${esc(s.ciclo)}${s.descuenta?` · usa ${esc(s.descuenta)}`:''}</span></span>
+    <h3>Vacaciones cargadas</h3><div class="card">${sols.length ? sols.map(s=>`<div class="row"><span>${fmtFC(s.desde)} al ${fmtFC(s.hasta)}<br><span class="muted small">${esc(s.dias)} días · ciclo ${esc(s.ciclo)}${s.descuenta?` · usa ${esc(s.descuenta)}`:''}</span>${s.antes?`<br><span class="muted small">Antes: <s>${fmtFC(s.antes.desde)} al ${fmtFC(s.antes.hasta)}</s></span>`:''}</span>
       <span class="r"><span class="est ${s.estado}">${s.estado==='autorizada'?'Autorizada':s.estado==='cancelada'?'Cancelada':'Falta autorizar'}</span>${s.autorizo?`<br><span class="muted small">${esc(nomTitulo(s.autorizo))}</span>`:(s.autoriza?`<br><span class="muted small">la autoriza ${esc(nomTitulo(s.autoriza))}</span>`:'')}</span></div>`).join('') : '<p class="muted small" style="margin:0">Todavía no tenés vacaciones cargadas en este ciclo.</p>'}</div>
     <h3>Saldo por ciclo</h3><div class="card"><table class="c"><tr><th>Ciclo</th><th class="n">Corresp.</th><th class="n">Tomado</th><th class="n">Pendiente</th></tr>
       ${(v.ciclos||[]).map(c=>`<tr><td>${esc(c.lbl)}</td><td class="n">${esc(c.corr)}</td><td class="n">${esc(c.tomado)}</td><td class="n"><b>${esc(c.pend)}</b></td></tr>`).join('')}
@@ -364,7 +439,7 @@ function vPedirVac(){
 // ---------- PEDIDOS ----------
 function detallePedido(p){
   const d = p.datos || {};
-  if(p.tipo==='vacaciones') return `${fmtFC(d.desde)} al ${fmtFC(d.hasta)} · ${esc(d.dias)} días`;
+  if(p.tipo==='vacaciones') return `${fmtFC(d.desde)} al ${fmtFC(d.hasta)} · ${esc(d.dias)} días` + (d.antes && (d.antes.desde!==d.desde || d.antes.hasta!==d.hasta) ? `<br><span class="muted">Habías pedido: <s>${fmtFC(d.antes.desde)} al ${fmtFC(d.antes.hasta)}</s></span>` : '') + (d.origen==='calendario' ? `<br><span class="muted">Según el calendario de vacaciones de tu sector</span>` : '');
   if(p.tipo==='ausencia') return `${fmtFC(d.desde)} al ${fmtFC(d.hasta)} · ${esc(d.motivo||'')}`;
   if(p.tipo==='datos') return Object.entries(d.campos||{}).map(([k,v])=>`${esc(CAMPOS[k]||k)}: ${esc(v)}`).join(' · ');
   if(p.tipo==='constancia') return `${esc(d.que||'')}${d.para?' · para '+esc(d.para):''}`;
@@ -375,8 +450,8 @@ function vPedidos(){
   $('#app').innerHTML = volver() + `<h2>Seguimiento de mis trámites</h2><div class="card">${L.length ? L.map(p=>`
     <div class="ped"><div class="top"><b>${esc(TIPOS[p.tipo]||p.tipo)}</b><span class="est ${p.estado}">${esc(ESTADOS[p.estado]||p.estado)}</span></div>
       <div class="small" style="margin-top:4px">${detallePedido(p)}</div>
-      <div class="muted small" style="margin-top:2px">Enviado el ${esc(fmtFH(p.creado))}</div>${adjuntosHtml(p)}
-      ${p.resuelto && (p.resuelto.nota || p.estado!=='pendiente') ? `<div class="resp"><b>${p.resuelto.jefe?'Tu jefe':'RRHH'}${p.resuelto.por?' ('+esc(nomTitulo(p.resuelto.por))+')':''}:</b> ${esc(p.resuelto.nota || ESTADOS[p.estado])}<div class="muted small">${esc(fmtFH(p.resuelto.fecha))}</div></div>` : ''}
+      <div class="muted small" style="margin-top:2px">${(p.datos||{}).origen==='calendario'?'Cargado el':'Enviado el'} ${esc(fmtFH(p.creado))}</div>${adjuntosHtml(p)}
+      ${p.resuelto && (p.resuelto.nota || p.estado!=='pendiente') ? `<div class="resp"><b>${p.resuelto.jefe?'Tu jefe':(p.tipo==='vacaciones' && p.estado==='aprobada' ? 'Autorizó' : 'RRHH')}${p.resuelto.por?' ('+esc(nomTitulo(p.resuelto.por))+')':''}:</b> ${esc(p.resuelto.nota || ESTADOS[p.estado])}<div class="muted small">${esc(fmtFH(p.resuelto.fecha))}</div></div>` : ''}
       ${p.estado==='pendiente' ? `<button class="btn link" style="width:auto;padding-left:0" data-cancel="${esc(p.id)}">Cancelar este pedido</button>` : ''}
     </div>`).join('') : '<p class="muted" style="margin:0">Todavía no hiciste ningún pedido.</p>'}</div>
     <div class="info">Tu jefe y RRHH reciben un aviso con cada pedido y con cada cambio (certificado, cancelación).</div>

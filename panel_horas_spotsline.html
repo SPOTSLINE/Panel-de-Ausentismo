@@ -593,6 +593,19 @@
   .vac-est{display:inline-block; font-size:11px; font-weight:650; padding:1px 8px; border-radius:20px; white-space:nowrap; cursor:help;}
   .vac-est.ok{background:var(--good-dim); color:var(--good);}
   .vac-est.excep{background:var(--amber-dim); color:var(--amber);}
+  .vcal-tab{width:100%; border-collapse:collapse; font-size:12.5px}
+  .vcal-tab th{position:sticky; top:0; background:var(--panel-2); font-weight:600; font-size:11.5px; color:var(--muted)}
+  .vcal-tab th,.vcal-tab td{padding:6px 7px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top}
+  .vcal-tab tr.vcal-off td{opacity:.6}
+  .vcal-chip{display:inline-block; padding:1px 8px; border-radius:10px; font-size:11px; font-weight:600; margin-bottom:2px}
+  .vcal-chip.nueva{background:var(--good-dim); color:var(--good)} .vcal-chip.cambia{background:var(--amber-dim); color:var(--amber)}
+  .vcal-chip.igual{background:var(--panel-2); color:var(--muted)} .vcal-chip.no{background:var(--danger-dim); color:var(--danger)}
+  .vcal-obs{color:var(--amber); font-weight:600; cursor:help}
+  .vcal-res{display:flex; gap:8px; flex-wrap:wrap; margin:6px 0 12px}
+  .vcal-res div{background:var(--panel-2); border:1px solid var(--line); border-radius:8px; padding:6px 12px; min-width:96px}
+  .vcal-res b{display:block; font-size:20px} .vcal-res span{font-size:11px; color:var(--muted)}
+  .vcal-aviso{display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; background:var(--amber-dim); border:1px solid var(--amber); border-radius:8px; padding:10px 14px; margin:0 0 10px; font-size:13px}
+  .vcal-mini{cursor:help; font-size:11px}
   .vac-est.falta{background:rgba(226,92,92,.15); color:var(--danger);}
   .vac-est.sinreg{background:var(--panel-2); color:var(--muted);}
   .vac-nom-excep{color:var(--amber); font-weight:650; cursor:help; border-bottom:1px dotted var(--amber);}
@@ -1157,6 +1170,8 @@
         <span id="vacImportStatus" style="font-size:11px; color:var(--muted); font-family:var(--mono);"></span>
         <button class="btn secondary" id="vacBtnImportar" title="Excel con hojas 'Mensuales - Pendientes' y 'Jornalizados - Pendientes': saldo de cierre del ciclo 2025/26">⭱ Importar pendientes 2025/26 (Excel)</button>
         <input type="file" id="vacExcelFile" accept=".xlsx" style="display:none">
+        <button class="btn secondary" id="vacBtnCalendario" style="display:none" title="Subir el Excel del calendario de vacaciones que arma el sector (Producción): muestra qué cambia antes de aplicar">📅 Subir calendario (Excel)</button>
+        <input type="file" id="vacCalFile" accept=".xlsx,.xls" style="display:none">
         <button class="btn secondary" id="vacBtnExportar">Exportar a Excel</button>
       </div>
     </div>
@@ -1287,6 +1302,7 @@
           <button class="btn danger small" id="vacBtnCancSel">Cancelar seleccionadas</button>
         </span>
       </div>
+      <div id="vacCalAviso"></div>
       <div id="vacSolWrap"></div>
     </div>
 
@@ -1684,6 +1700,12 @@
     <div class="table-wrap" style="max-height:none"><div id="prestLista"></div></div>
   </section>
 
+  <div class="overlay" id="overlayVacCal">
+    <div class="modal" style="max-width:1180px">
+      <div class="modal-head"><h3 id="vacCalTit"></h3><button class="btn secondary small" id="vacCalCerrar">Cerrar</button></div>
+      <div id="vacCalCuerpo"></div>
+    </div>
+  </div>
   <div class="overlay" id="overlayRH">
     <div class="modal rh" style="max-width:640px">
       <div class="modal-head"><h3 id="rhModalTit"></h3><button class="btn secondary small" id="rhModalCerrar">Cerrar</button></div>
@@ -6154,6 +6176,7 @@ const Vac = (function(){
     ajustes = (v && Array.isArray(v.ajustes)) ? v.ajustes : [];
     corrManual = (v && v.corrManual && typeof v.corrManual==='object') ? v.corrManual : {};
     pendManual = (v && v.pendManual && typeof v.pendManual==='object') ? v.pendManual : {};
+    calendarios = (v && Array.isArray(v.calendarios)) ? v.calendarios : [];
     cargado = true; invalidar();
   }
   async function mutar(fn){
@@ -6169,7 +6192,7 @@ const Vac = (function(){
     const ok = await guardarFilaSupabase(ROW_ID, { ...data, updatedAt:new Date().toISOString() });
     if(!ok){ msg('No se pudo guardar. Probá de nuevo.', true); return false; }
     solicitudesTodas = data.solicitudes; solicitudes = solicitudesTodas.filter(s=>!s.cancelada); feriados = data.feriados;
-    ajustes = data.ajustes; corrManual = data.corrManual; pendManual = data.pendManual; invalidar();
+    ajustes = data.ajustes; corrManual = data.corrManual; pendManual = data.pendManual; calendarios = Array.isArray(data.calendarios) ? data.calendarios : []; invalidar();
     portalProgramarPublicacion();
     try{ pintarAvisoJefe(solicitudesTodas); actualizarAvisosJefes(solicitudesTodas); }catch(e){}
     return true;
@@ -6502,7 +6525,7 @@ const Vac = (function(){
       if(!confirm(`Autorizar las vacaciones de ${e0.nombre} (${fmtDisplay(s0.desde)} a ${fmtDisplay(s0.hasta)}, ${s0.dias} días) a nombre de ${ACCESO.usuario.nombre}.${al.length?`\n\nObservaciones:\n• ${al.join('\n• ')}`:''}\n\n¿Confirmás?`)) return false;
       if(al.length) obsJ = (prompt('Motivo o comentario para autorizar con observaciones (opcional):')||'').trim();
     }
-    const ok = await mutar(d=>{ const s = d.solicitudes.find(x=>x.id===id); if(s) s.autorizo = { nombre:ACCESO.usuario.nombre, fecha:new Date().toISOString(), por:ACCESO.usuario.nombre, alertas:al, obs:obsJ }; });
+    const ok = await mutar(d=>{ const s = d.solicitudes.find(x=>x.id===id); if(s) s.autorizo = { nombre:ACCESO.usuario.nombre, fecha:new Date().toISOString(), por:ACCESO.usuario.nombre, alertas:al, obs:obsJ, uid:String(ACCESO.usuario.id||'') }; });
     if(ok) registrarCambio('Vacaciones', 'Solicitud autorizada', `${e0.nombre} · ${fmtDisplay(s0.desde)} a ${fmtDisplay(s0.hasta)}${al.length?' · obs: '+al.join(' / '):''}${obsJ?' · '+obsJ:''}`);
     if(ok && !silencioso){ render(); if(confirm('Vacaciones autorizadas. ¿Imprimir el formulario para que lo firme?')) imprimirFormulario(id); }
     return ok;
@@ -6592,7 +6615,7 @@ const Vac = (function(){
         const asignado = e.asignado, rest = e.restante;
         const sc = rest>0 ? 'status-warn' : (rest===0 ? 'status-ok' : 'status-over');
         const ft = items.length ? items.map(it=>{ if(!it.cancelada) visiblesIds.add(it.id);
-            return `<div class="vac-sol-linea ${it.cancelada?'cancelada':''}">${selMode && !it.cancelada?`<input type="checkbox" data-vacsel="${it.id}" ${VAC_VIEW.sel.has(it.id)?'checked':''}>`:''}<span class="mono" title="${escHtml(it.cancelada?'':txtImput(it))}">${fmtDisplay(it.desde)}–${fmtDisplay(it.hasta)} (${it.dias}d)</span> ${it.cancelada?`<span class="vac-est sinreg" title="${escHtml(it.cancelada.motivo||'')}">${it.cancelada.rechazo?'Rechazada':'Cancelada'}</span>`:chipEstado(it)} ${botonesSol(it)}</div>`; }).join('')
+            return `<div class="vac-sol-linea ${it.cancelada?'cancelada':''}">${selMode && !it.cancelada?`<input type="checkbox" data-vacsel="${it.id}" ${VAC_VIEW.sel.has(it.id)?'checked':''}>`:''}<span class="mono" title="${escHtml(it.cancelada?'':txtImput(it))}">${fmtDisplay(it.desde)}–${fmtDisplay(it.hasta)} (${it.dias}d)</span> ${it.cancelada?`<span class="vac-est sinreg" title="${escHtml(it.cancelada.motivo||'')}">${it.cancelada.rechazo?'Rechazada':'Cancelada'}</span>`:chipEstado(it)}${calChip(it)} ${botonesSol(it)}</div>`; }).join('')
           : `<span class="tag">sin cargar</span>${canEdit()?` <button class="btn secondary small" data-vaccargar="${e.id}">Cargar</button>`:''}`;
         return `<tr><td class="mono">${e.legajo}</td><td><span class="vac-nom-link" data-vaccargar="${e.id}" title="${canEdit()?'Abrir en Cargar solicitud':''}">${nombreConEstado(e)}</span></td><td>${chipModalidad(e.modalidad)}</td><td>${empresaChip(e.empresa)}</td><td>${escHtml(e.sector)}${orgAutoriza(e.id)?`<div class="note" style="font-size:10.5px; white-space:nowrap" title="Jefe directo: autoriza sus vacaciones">autoriza ${escHtml(orgCorto(orgAutoriza(e.id)))}</div>`:''}</td>
           ${base ? `<td class="mono" title="${escHtml(e.sal.C[CICLO].pendMan?'Corregido a mano por un administrador':(e.p.vac?`Corresponden ${e.sal.C[CICLO].corr} por antigüedad al 31/12/${CICLO}${e.sal.C[CICLO].corrExcel!=null && e.sal.C[CICLO].corrExcel!==e.sal.C[CICLO].corr?` (el Excel decía ${e.sal.C[CICLO].corrExcel})`:''} − tomados ${e.sal.C[CICLO].previo} (Excel)`:'Sin Excel de pendientes: corresponde por antigüedad'))}">${e.corrCiclo}${e.sal.C[CICLO].pendMan?'*':''}${esAdmin()&&CICLO<cicloHoy()?` <span class="vac-sal"><span class="lnk" data-vacpend="${e.id}|${CICLO}">corregir</span></span>`:''}</td>`
@@ -6616,7 +6639,7 @@ const Vac = (function(){
     if(ids.length<pend.length && !confirm(`${pend.length-ids.length} de las seleccionadas no son de gente a tu cargo y se van a saltear. ¿Seguís con las otras ${ids.length}?`)) return;
     const conObs = ids.filter(id=>alertasDe(solicitudes.find(x=>x.id===id)).length).length;
     if(!confirm(`Autorizar ${ids.length} solicitud(es) a nombre de ${ACCESO.usuario.nombre}.${conObs?`\n${conObs} tienen observaciones: quedan como "autorizadas con observaciones".`:''}\n¿Confirmás?`)) return;
-    for(const id of ids) await autorizar(id, true);
+    await autorizarVarias(ids);
     VAC_VIEW.sel.clear(); render();
   }
 
@@ -6999,6 +7022,7 @@ const Vac = (function(){
     const act = document.querySelector('.vtab-btn.active');
     if(!canEdit() && act && act.dataset.vtab==='cargar') setSub('solicitudes');
     $('vacBtnImportar').style.display = canEdit() ? '' : 'none';
+    $('vacBtnCalendario').style.display = puedeSubirCal() ? '' : 'none';
   }
   function setSub(nombre){
     document.querySelectorAll('.vtab-btn').forEach(b=>b.classList.toggle('active', b.dataset.vtab===nombre));
@@ -7010,7 +7034,7 @@ const Vac = (function(){
   function render(){
     if(!uiOk) return;
     invalidar(); poblarCiclos();
-    renderSub(); renderKPIs(); renderAviso(); poblarSelect(); actualizarMeta(); renderFeriados(); renderSolicitudes();
+    renderSub(); renderKPIs(); renderAviso(); poblarSelect(); actualizarMeta(); renderFeriados(); renderSolicitudes(); renderAvisoCalendario();
     const pa = puedeAutorizar();
     $('vacAutWrap').style.display = pa ? 'flex' : 'none';
     $('vacFraccWrap').style.display = (pa || esAdmin()) ? 'flex' : 'none';
@@ -7092,6 +7116,10 @@ const Vac = (function(){
     $('vacCalWrap').addEventListener('click', accionesSol);
     $('vacSolWrap').addEventListener('change', e=>{ const c = e.target.closest('[data-vacsel]'); if(!c) return; if(c.checked) VAC_VIEW.sel.add(c.dataset.vacsel); else VAC_VIEW.sel.delete(c.dataset.vacsel); actualizarSel(new Set(solicitudes.map(s=>s.id))); });
     $('vacBtnAutSel').addEventListener('click', autorizarSeleccion);
+    $('vacBtnCalendario').addEventListener('click', ()=>$('vacCalFile').click());
+    $('vacCalFile').addEventListener('change', e=>{ const f = e.target.files[0]; if(f) subirCalendario(f); e.target.value=''; });
+    $('vacCalCerrar').addEventListener('click', cerrarCalModal);
+    $('vacCalAviso').addEventListener('click', e=>{ if(e.target.closest('[data-vcalaut]')) abrirAutorizarCal(); else if(e.target.closest('[data-vcalhist]')) verHistorialCal(); });
     $('vacBtnCancSel').addEventListener('click', ()=>cancelarSolicitudes([...VAC_VIEW.sel]));
     $('vacKpis').addEventListener('click', e=>{ const k = e.target.closest('[data-vackpi]'); if(!k) return; VAC_VIEW.estado = (VAC_VIEW.estado===k.dataset.vackpi) ? '' : k.dataset.vackpi; renderKPIs(); setSub('solicitudes'); });
     $('vacFiltroEstado').addEventListener('change', e=>{ VAC_VIEW.estado = e.target.value; renderKPIs(); renderSolicitudes(); });
@@ -7105,6 +7133,346 @@ const Vac = (function(){
     try{ $('vacLogo').src = 'data:image/png;base64,' + LOGO_SPL_BLANCO; }catch(err){}
     render();
   }
+  // ===== CALENDARIO DE VACACIONES (Excel que arma Producción) =====
+  // Se sube el Excel (hoja con Legajo/Empleado, Desde, Hasta, Días, Estado, "Pedido original / nota"), se compara con lo
+  // que hoy está cargado y se muestra qué cambia ANTES de aplicar. Lo que entra o cambia queda marcado con cal:{…}.
+  // · avisar:true (solicitudes sin pedido de Mi Spotsline) → cuando se autoriza, el SQL crea el aviso para el empleado.
+  // · con solRef → se actualiza el pedido del empleado (fechas nuevas + "antes") y el SQL le avisa al autorizar.
+  const CAL_MOTIVO = 'Calendario de vacaciones del sector';
+  let calendarios = [];   // historial de calendarios subidos (en vacaciones_v1.calendarios)
+  let CAL_PLAN = null;
+  const puedeSubirCal = () => canEdit() || esAdmin() || puedeAutorizar();
+  const nhCal = s => String(s==null?'':s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+  function isoDeCelda(v){
+    if(v==null || v==='') return '';
+    if(typeof v==='number'){ const d = XLSX.SSF.parse_date_code(v); return d ? `${d.y}-${String(d.m).padStart(2,'0')}-${String(d.d).padStart(2,'0')}` : ''; }
+    if(v instanceof Date && !isNaN(v)) return fmtDateISO(new Date(v.getTime() + 12*3600e3));
+    const s = String(v).trim(); let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if(m) return `${m[1]}-${m[2]}-${m[3]}`;
+    m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/);
+    if(m){ const y = m[3].length===2 ? 2000+Number(m[3]) : Number(m[3]); return `${y}-${String(m[2]).padStart(2,'0')}-${String(m[1]).padStart(2,'0')}`; }
+    return '';
+  }
+  async function leerCalendario(file){
+    const wb = XLSX.read(await file.arrayBuffer(), {type:'array'});
+    for(const hoja of wb.SheetNames){
+      const A = XLSX.utils.sheet_to_json(wb.Sheets[hoja], {header:1, raw:true, defval:''});
+      for(let h=0; h<Math.min(15, A.length); h++){
+        const H = (A[h]||[]).map(nhCal), ix = f => H.findIndex(f);
+        const cD = ix(x=>x==='desde'), cH = ix(x=>x==='hasta');
+        const cE = ix(x=>x==='empleado' || x==='nombre' || x==='apellido y nombre' || x==='persona'), cL = ix(x=>x==='legajo' || x==='leg.' || x==='leg');
+        if(cD<0 || cH<0 || (cE<0 && cL<0)) continue;
+        const cDias = ix(x=>x==='dias' || x==='dias corridos'), cEst = ix(x=>x==='estado'), cAcc = ix(x=>x.startsWith('accion'));
+        const cNota = ix(x=>x.startsWith('pedido original') || x==='nota' || x==='notas' || x.startsWith('observ')), cSec = ix(x=>x==='sector'), cQ = ix(x=>x==='quincena');
+        const txt = (R,c) => c>=0 ? String(R[c]==null?'':R[c]).trim() : '';
+        const filas = [];
+        for(let r=h+1; r<A.length; r++){
+          const R = A[r]||[]; const nombre = txt(R,cE), legajo = txt(R,cL);
+          if(!nombre && !legajo) continue;
+          filas.push({ fila:r+1, nombre, legajo, sector:txt(R,cSec), quincena:txt(R,cQ), desde:isoDeCelda(R[cD]), hasta:isoDeCelda(R[cH]),
+                       dias: cDias>=0 ? (Number(R[cDias])||0) : 0, estado:txt(R,cEst), accion:txt(R,cAcc), nota:txt(R,cNota) });
+        }
+        if(filas.length) return { hoja, filas };
+      }
+    }
+    return null;
+  }
+  function personaDeFila(f){
+    const L = PERSONAL.filter(p=>!p.baja);
+    const leg = String(f.legajo||'').toUpperCase().replace(/\s+/g,'');
+    let p = leg ? L.find(x=>String(x.id).toUpperCase()===leg) : null;
+    if(!p && /^\d+$/.test(leg)){ const c = L.filter(x=>String(x.legajo)===leg); if(c.length===1) p = c[0]; }
+    if(!p && f.nombre){ const n = nhCal(f.nombre); const c = L.filter(x=>nhCal(x.nombre)===n); if(c.length===1) p = c[0]; }
+    return p || null;
+  }
+  // rangos "dd/mm–dd/mm" que aparecen en la nota (ej. "Pidió 18/01–31/01", "antes 01/03–14/03") → [['01-18','01-31'], …]
+  function rangosNota(t){
+    const out = [], re = /(\d{1,2})\/(\d{1,2})\s*[–\-—a]+\s*(\d{1,2})\/(\d{1,2})/g; let m;
+    const z = n => String(n).padStart(2,'0');
+    while((m = re.exec(String(t||'')))) out.push([`${z(m[2])}-${z(m[1])}`, `${z(m[4])}-${z(m[3])}`]);
+    return out;
+  }
+  function planCalendario(lect, archivo){
+    const filas = lect.filas.map(f=>{
+      const p = personaDeFila(f), x = { ...f, pid: p ? p.id : null, pnom: p ? p.nombre : '' };
+      if(!x.dias && x.desde && x.hasta && x.hasta>=x.desde) x.dias = daysBetweenInclusive(parseISO(x.desde), parseISO(x.hasta));
+      x.problema = !p ? 'No está en el listado de personal (revisá el legajo)'
+        : (!x.desde || !x.hasta) ? 'Fechas vacías o inválidas'
+        : (x.hasta < x.desde) ? '"Hasta" es anterior a "Desde"'
+        : !(x.dias>0) ? 'Días inválidos'
+        : !personaPermitida(p) ? 'Fuera de tu alcance en el panel'
+        : (!(canEdit() || esAdmin()) && !orgPuedeAutorizar(p.id)) ? 'No es gente a tu cargo' : '';
+      if(p && f.nombre){ const a = new Set(nhCal(p.nombre).split(' ')); if(!nhCal(f.nombre).split(' ').some(w=>w.length>2 && a.has(w))) x.ojoNombre = true; }
+      x.aparte = /fuera de per/i.test(x.estado) || /decidir aparte|no cargar|no importar/i.test(x.accion);
+      x.incluir = !x.problema && !x.aparte;
+      return x;
+    });
+    const P = { archivo, hoja:lect.hoja, filas, anular:{} };
+    recalcPlan(P); return P;
+  }
+  // decide qué pasa con cada fila: nueva / cambia (qué solicitud cambia) / igual; y qué otras solicitudes quedan sobrando
+  function recalcPlan(P){
+    const base = P.filas.filter(f=>!f.problema && !f.aparte);
+    P.win = base.length ? { d: base.map(f=>f.desde).sort()[0], h: base.map(f=>f.hasta).sort().slice(-1)[0] } : null;
+    const enVentana = s => P.win && s.desde<=P.win.h && s.hasta>=P.win.d;
+    P.sobrantes = [];
+    P.filas.forEach(f=>{ f.plan = null; f.sol = null; f.cands = []; });
+    const porPid = {};
+    P.filas.filter(f=>f.incluir).forEach(f=>{ (porPid[f.pid] = porPid[f.pid] || []).push(f); });
+    Object.entries(porPid).forEach(([pid, rows])=>{
+      const ex = solicitudes.filter(s=>s.pid===pid);
+      const libres = new Set(ex.map(s=>s.id));
+      const tomar = (f, s) => { f.sol = s; libres.delete(s.id); f.plan = (s.desde===f.desde && s.hasta===f.hasta && Number(s.dias)===Number(f.dias)) ? 'igual' : 'cambia'; };
+      rows.forEach(f=>{ if(f.forzar==='nueva') f.plan = 'nueva'; else if(f.forzar){ const s = ex.find(s=>s.id===f.forzar && libres.has(s.id)); if(s) tomar(f, s); } });
+      rows.filter(f=>!f.plan).forEach(f=>{ const s = ex.find(s=>libres.has(s.id) && s.desde===f.desde && s.hasta===f.hasta); if(s) tomar(f, s); });
+      rows.filter(f=>!f.plan).forEach(f=>{ const R = rangosNota(f.nota); const s = ex.find(s=>libres.has(s.id) && R.some(r=>r[0]===s.desde.slice(5) && r[1]===s.hasta.slice(5))); if(s) tomar(f, s); });
+      rows.filter(f=>!f.plan).forEach(f=>{
+        const cand = ex.filter(s=>libres.has(s.id) && (seCruzan(s,f) || enVentana(s)));
+        if(!cand.length){ f.plan = 'nueva'; return; }
+        const dist = s => seCruzan(s,f) ? -1 : Math.abs(parseISO(s.desde) - parseISO(f.desde));
+        cand.sort((a,b)=>dist(a)-dist(b)); tomar(f, cand[0]);
+      });
+      rows.forEach(f=>{ f.cands = ex.filter(s=>s===f.sol || libres.has(s.id)); });
+      ex.filter(s=>libres.has(s.id)).forEach(s=>{
+        const dentro = enVentana(s), dup = ex.some(o=>o.id!==s.id && o.desde===s.desde && o.hasta===s.hasta);
+        const def = dentro && dup;
+        P.sobrantes.push({ s, pid, dentro, dup, anular: (s.id in P.anular) ? P.anular[s.id] : def });
+      });
+    });
+    // observaciones con las fechas nuevas (contra lo que quedaría cargado)
+    const quedaria = solicitudes.filter(s=>!P.filas.some(f=>f.plan && f.sol===s) && !P.sobrantes.some(x=>x.anular && x.s===s))
+      .concat(P.filas.filter(f=>f.plan).map(f=>({ id:'_cal'+f.fila, pid:f.pid, desde:f.desde, hasta:f.hasta, dias:f.dias, ciclo: f.sol ? f.sol.ciclo : undefined, fraccion: f.sol ? f.sol.fraccion : undefined })));
+    P.filas.forEach(f=>{ f.alertas = f.plan ? alertasDe({ id:'_cal'+f.fila, pid:f.pid, desde:f.desde, hasta:f.hasta, dias:f.dias, ciclo: f.sol ? f.sol.ciclo : undefined, fraccion: f.sol ? f.sol.fraccion : undefined }, quedaria) : []; });
+    const c = k => P.filas.filter(f=>f.plan===k).length;
+    P.n = { nueva:c('nueva'), cambia:c('cambia'), igual:c('igual'), anula:P.sobrantes.filter(x=>x.anular).length, no:P.filas.filter(f=>!f.plan).length,
+            autorizables: P.filas.filter(f=>f.plan && !(f.plan==='igual' && f.sol && f.sol.autorizo) && orgPuedeAutorizar(f.pid)).length };
+    return P;
+  }
+  const rngTxt = s => `${fmtDisplay(s.desde)} al ${fmtDisplay(s.hasta)} (${s.dias}d)`;
+  const estTxtSol = s => s.autorizo ? `autorizada por ${s.autorizo.nombre||''}` : 'falta autorizar';
+  function abrirCalModal(tit, html){ $('vacCalTit').textContent = tit; $('vacCalCuerpo').innerHTML = html; $('overlayVacCal').classList.add('open'); }
+  function cerrarCalModal(){ $('overlayVacCal').classList.remove('open'); }
+  function chipPlan(f){
+    if(!f.plan) return `<span class="vcal-chip no">No se carga</span>`;
+    if(f.plan==='nueva') return `<span class="vcal-chip nueva">Nueva</span>`;
+    if(f.plan==='igual') return `<span class="vcal-chip igual">Sin cambios</span>`;
+    return `<span class="vcal-chip cambia">Cambia fechas</span>`;
+  }
+  function htmlPreview(P){
+    const ult = calendarios.length ? calendarios[calendarios.length-1] : null;
+    const orden = { cambia:0, nueva:1, igual:2 };
+    const filas = P.filas.slice().sort((a,b)=>((a.plan?orden[a.plan]:3) - (b.plan?orden[b.plan]:3)) || String(a.sector).localeCompare(String(b.sector)) || a.desde.localeCompare(b.desde));
+    const fila = f => {
+      const quePasa = !f.plan ? `<div class="note">${escHtml(f.problema || (f.aparte ? `Producción lo marcó "${f.estado||f.accion}": se decide aparte. Tildalo para cargarlo igual.` : 'Destildado'))}</div>`
+        : f.plan==='nueva' ? `<div class="note">Se carga como solicitud nueva (falta autorizar)</div>`
+        : f.plan==='igual' ? `<div class="note">Ya está cargada igual · ${escHtml(estTxtSol(f.sol))}</div>`
+        : `<div><s class="note">${rngTxt(f.sol)}</s> → <b>${rngTxt(f)}</b></div><div class="note">${f.sol.solRef?'Pedida en Mi Spotsline · ':''}${escHtml(estTxtSol(f.sol))}${f.sol.autorizo?' → vuelve a <b>falta autorizar</b>':''}</div>`;
+      const sel = (f.plan==='cambia' || f.plan==='nueva') && f.cands.length
+        ? `<select data-vcalforzar="${f.fila}" style="margin-top:4px; max-width:250px; font-size:11.5px">${f.cands.map(s=>`<option value="${s.id}" ${f.sol===s?'selected':''}>Cambiar la del ${fmtDisplay(s.desde)}–${fmtDisplay(s.hasta)}</option>`).join('')}<option value="nueva" ${f.plan==='nueva'?'selected':''}>Cargar como nueva (no tocar otras)</option></select>` : '';
+      return `<tr class="${f.plan?'':'vcal-off'}"><td><input type="checkbox" data-vcalinc="${f.fila}" ${f.incluir?'checked':''} ${f.problema?'disabled':''}></td>
+        <td><b>${escHtml(f.pnom || f.nombre)}</b>${f.ojoNombre?` <span class="tag" title="En el Excel dice: ${escHtml(f.nombre)}">⚠ revisar nombre</span>`:''}<div class="note">${escHtml(f.legajo)} · ${escHtml(f.sector)}${f.quincena?' · '+escHtml(f.quincena):''}</div></td>
+        <td class="mono" style="white-space:nowrap">${f.desde?fmtDisplay(f.desde):'—'} al ${f.hasta?fmtDisplay(f.hasta):'—'}<div class="note">${f.dias||'—'} días</div></td>
+        <td>${chipPlan(f)}${quePasa}${sel}</td>
+        <td style="max-width:230px">${f.alertas && f.alertas.length ? `<span class="vcal-obs" title="${escHtml(f.alertas.join('\n'))}">⚠ ${f.alertas.length}</span> <span class="note">${escHtml(f.alertas[0]).slice(0,70)}${f.alertas.length>1?'…':''}</span>` : (f.plan?'<span class="note" style="color:var(--good)">ok</span>':'')}</td>
+        <td class="note" style="max-width:260px">${escHtml(f.nota)}</td></tr>`;
+    };
+    const sob = P.sobrantes.length ? `<h4 style="margin:16px 0 6px">Otras solicitudes cargadas de estas personas que no figuran en el calendario</h4>
+      <table class="vcal-tab"><thead><tr><th>Anular</th><th>Persona</th><th>Cargada</th><th>Por qué aparece</th></tr></thead><tbody>${P.sobrantes.map(x=>`<tr>
+        <td><input type="checkbox" data-vcalanul="${x.s.id}" ${x.anular?'checked':''} ${esAdmin()?'':'disabled title="Solo un administrador puede anular"'}></td>
+        <td>${escHtml((PERSONAL.find(p=>p.id===x.pid)||{}).nombre||x.pid)}</td><td class="mono">${rngTxt(x.s)} <span class="note">${escHtml(estTxtSol(x.s))}${x.s.solRef?' · Mi Spotsline':''}</span></td>
+        <td class="note">${x.dup ? 'Repetida: hay otra con las mismas fechas. Se sugiere anularla.' : x.dentro ? 'Está dentro del período del calendario pero Producción no la incluyó. Anulala solo si corresponde.' : 'Fuera del período del calendario: queda como está.'}</td></tr>`).join('')}</tbody></table>` : '';
+    return `<div class="note" style="margin-bottom:6px">Archivo <b>${escHtml(P.archivo)}</b> · hoja "${escHtml(P.hoja)}" · ${P.filas.length} fila(s). Comparado con lo que hoy está cargado en el panel${ult?` (el calendario anterior lo subió ${escHtml(ult.por||'')} el ${new Date(ult.fecha).toLocaleDateString('es-AR')})`:''}.</div>
+      <div class="vcal-res">
+        <div><b>${P.n.cambia}</b><span>cambian fechas</span></div><div><b>${P.n.nueva}</b><span>nuevas</span></div><div><b>${P.n.igual}</b><span>sin cambios</span></div>
+        <div><b>${P.n.anula}</b><span>se anulan</span></div><div><b>${P.n.no}</b><span>no se cargan</span></div></div>
+      <div style="overflow:auto; max-height:52vh"><table class="vcal-tab"><thead><tr><th></th><th>Persona</th><th>Calendario</th><th>Qué cambia</th><th>Observaciones</th><th>Nota de Producción</th></tr></thead>
+        <tbody>${filas.map(fila).join('')}</tbody></table>${sob}</div>
+      <div class="usr-hint" style="margin-top:10px">Lo que cambia o es nuevo queda en <b>Falta autorizar</b>. Cuando el jefe lo autoriza, al empleado le llega el aviso en Mi Spotsline con las fechas finales (y las que había pedido, si cambiaron). Las notas de Producción quedan solo en el panel.</div>
+      ${P.n.autorizables && puedeAutorizar() ? `<label class="chk" style="display:block; margin:8px 0"><input type="checkbox" id="vcalAutYa"> Autorizar también ahora las ${P.n.autorizables} que me tocan, a nombre de <b>${escHtml((ACCESO.usuario||{}).nombre||'')}</b> (jefe)</label>` : ''}
+      <div class="modal-actions"><button class="btn secondary" id="vcalXls">⭳ Descargar comparación (Excel)</button><button class="btn secondary" id="vcalCancelar">Cancelar</button><button class="btn" id="vcalAplicar" ${(P.n.cambia+P.n.nueva+P.n.igual+P.n.anula)?'':'disabled'}>Aplicar calendario</button></div>`;
+  }
+  function mostrarPreview(){
+    const P = CAL_PLAN; if(!P) return;
+    abrirCalModal('Subir calendario de vacaciones — revisar cambios', htmlPreview(P));
+    const cuerpo = $('vacCalCuerpo');
+    cuerpo.onchange = e=>{
+      const inc = e.target.closest('[data-vcalinc]'); if(inc){ const f = P.filas.find(x=>String(x.fila)===inc.dataset.vcalinc); if(f){ f.incluir = inc.checked; recalcPlan(P); mostrarPreview(); } return; }
+      const fz = e.target.closest('[data-vcalforzar]'); if(fz){ const f = P.filas.find(x=>String(x.fila)===fz.dataset.vcalforzar); if(f){ f.forzar = fz.value; recalcPlan(P); mostrarPreview(); } return; }
+      const an = e.target.closest('[data-vcalanul]'); if(an){ P.anular[an.dataset.vcalanul] = an.checked; recalcPlan(P); mostrarPreview(); }
+    };
+    $('vcalCancelar').onclick = cerrarCalModal;
+    $('vcalXls').onclick = ()=>descargarComparacion(P);
+    $('vcalAplicar').onclick = ()=>aplicarCalendario(P, !!($('vcalAutYa') && $('vcalAutYa').checked));
+  }
+  function lineasPlan(P){
+    const L = [];
+    P.filas.forEach(f=>{
+      const nom = f.pnom || f.nombre;
+      if(!f.plan) L.push({ nombre:nom, accion:'No se carga', antes:'', ahora:`${f.desde?fmtDisplay(f.desde):'—'} al ${f.hasta?fmtDisplay(f.hasta):'—'} (${f.dias||'—'}d)`, det: f.problema || 'Se decide aparte', nota:f.nota });
+      else if(f.plan==='nueva') L.push({ nombre:nom, accion:'Nueva', antes:'', ahora:rngTxt(f), det:(f.alertas||[]).join(' · '), nota:f.nota });
+      else if(f.plan==='cambia') L.push({ nombre:nom, accion:'Cambia fechas', antes:rngTxt(f.sol)+' · '+estTxtSol(f.sol), ahora:rngTxt(f), det:(f.alertas||[]).join(' · '), nota:f.nota });
+      else L.push({ nombre:nom, accion:'Sin cambios', antes:rngTxt(f.sol)+' · '+estTxtSol(f.sol), ahora:rngTxt(f), det:'', nota:f.nota });
+    });
+    P.sobrantes.forEach(x=>L.push({ nombre:(PERSONAL.find(p=>p.id===x.pid)||{}).nombre||x.pid, accion: x.anular ? 'Se anula' : 'Queda como está', antes:rngTxt(x.s)+' · '+estTxtSol(x.s), ahora:'', det: x.dup ? 'Repetida' : x.dentro ? 'No figura en el calendario' : 'Fuera del período del calendario', nota:'' }));
+    return L;
+  }
+  function descargarComparacion(P){
+    const L = lineasPlan(P);
+    const aoa = [['Persona','Qué pasa','Antes (en el panel)','Calendario','Observaciones / detalle','Nota de Producción']].concat(L.map(l=>[l.nombre,l.accion,l.antes,l.ahora,l.det,l.nota]));
+    const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = [{wch:32},{wch:15},{wch:42},{wch:22},{wch:60},{wch:70}];
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Cambios');
+    XLSX.writeFile(wb, `Cambios calendario vacaciones ${new Date().toISOString().slice(0,10)}.xlsx`);
+  }
+  // pedido de Mi Spotsline: fechas nuevas; si ya estaba aprobado vuelve a pendiente (así le llega el aviso al reautorizar)
+  async function pedidoFechasNuevas(ref, n, txt){
+    try{
+      const r = await leerFilaEstricta(ref); if(!r.ok || !r.valor) return false;
+      const v = r.valor, dt = v.datos || {};
+      const nv = { ...v, datos:{ ...dt, desde:n.desde, hasta:n.hasta, dias:n.dias, antes: dt.antes || { desde:dt.desde, hasta:dt.hasta, dias:dt.dias } }, cambio:new Date().toISOString(), cambioTxt:String(txt).slice(0,300) };
+      if(nv.estado==='aprobada'){ nv.estado = 'pendiente'; nv.resueltoAntes = v.resuelto; delete nv.resuelto; }
+      return await guardarFilaSupabase(ref, nv);
+    }catch(e){ return false; }
+  }
+  async function pedidoCerrar(ref, nota){
+    try{
+      const r = await leerFilaEstricta(ref); if(!r.ok || !r.valor || r.valor.estado!=='pendiente') return true;
+      const ahora = new Date().toISOString();
+      return await guardarFilaSupabase(ref, { ...r.valor, estado:'resuelta', resuelto:{ por:(ACCESO.usuario||{}).nombre||'RRHH', fecha:ahora, nota }, cambio:ahora, cambioTxt:'Pedido repetido: se cerró' });
+    }catch(e){ return false; }
+  }
+  async function aplicarCalendario(P, autorizarYa){
+    const filas = P.filas.filter(f=>f.incluir && f.plan);
+    const anular = esAdmin() ? P.sobrantes.filter(x=>x.anular) : [];
+    if(!filas.length && !anular.length){ alert('No hay nada para aplicar.'); return; }
+    if(!confirm(`Aplicar el calendario:\n• ${P.n.cambia} cambian fechas\n• ${P.n.nueva} nuevas\n• ${P.n.igual} sin cambios\n• ${anular.length} se anulan${autorizarYa?`\n\nY se autorizan a tu nombre las que te tocan.`:''}\n\n¿Confirmás?`)) return;
+    const b = $('vcalAplicar'); b.disabled = true; b.textContent = 'Aplicando…';
+    const yo = (ACCESO.usuario||{}).nombre || '', ahora = new Date().toISOString();
+    const marca = { id:'cal'+Date.now().toString(36), fecha:ahora, por:yo, archivo:P.archivo };
+    const pedCambios = [], pedCerrar = [], ids = [];
+    const res = { nuevas:0, cambios:0, iguales:0, anuladas:0 };
+    const detalle = lineasPlan(P).map(l=>({ n:l.nombre, a:l.accion, antes:l.antes, ahora:l.ahora }));
+    const ok = await mutar(d=>{
+      for(const f of filas){
+        if(f.plan==='nueva'){
+          const s = { id:uid(), pid:f.pid, desde:f.desde, hasta:f.hasta, dias:f.dias, obs:'Calendario de vacaciones', alertaFecha:!validateStartDate(f.desde), autorizo:null,
+                      origen:'calendario', cargada:ahora, cal:{ ...marca, fila:f.fila }, calNota:f.nota, avisar:true };
+          d.solicitudes.push(s); ids.push(s.id); res.nuevas++; continue;
+        }
+        const s = d.solicitudes.find(x=>x.id===f.sol.id && !x.cancelada); if(!s) continue;
+        s.cal = { ...marca, fila:f.fila }; if(f.nota) s.calNota = f.nota;
+        if(f.plan==='cambia'){
+          const antes = { desde:s.desde, hasta:s.hasta, dias:s.dias };
+          s.desde = f.desde; s.hasta = f.hasta; s.dias = f.dias; s.alertaFecha = !s.fraccion && !validateStartDate(f.desde);
+          s.modif = [...(s.modif||[]), { por:yo, fecha:ahora, antes, motivo:CAL_MOTIVO }];
+          s.motivoCambio = CAL_MOTIVO;
+          if(s.autorizo) s.autorizo = null;
+          if(s.firmado) delete s.firmado;
+          if(s.solRef) pedCambios.push({ ref:s.solRef, n:{ desde:f.desde, hasta:f.hasta, dias:f.dias } });
+          else s.avisar = true;
+          res.cambios++;
+        } else { if(!s.solRef && !s.autorizo) s.avisar = true; res.iguales++; }
+        if(!s.autorizo) ids.push(s.id);
+      }
+      for(const x of anular){
+        const s = d.solicitudes.find(y=>y.id===x.s.id && !y.cancelada); if(!s) continue;
+        s.cancelada = { por:yo, fecha:ahora, motivo:'Calendario de vacaciones: ' + (x.dup ? 'solicitud repetida' : 'no figura en el calendario') };
+        if(s.solRef) pedCerrar.push({ ref:s.solRef, dup:x.dup });
+        res.anuladas++;
+      }
+      d.calendarios = [...(Array.isArray(d.calendarios) ? d.calendarios : []), { ...marca, hoja:P.hoja, filas:P.filas.length, res, detalle }].slice(-12);
+    });
+    if(!ok){ b.disabled = false; b.textContent = 'Aplicar calendario'; return; }
+    let fallos = 0;
+    for(const x of pedCambios) if(!await pedidoFechasNuevas(x.ref, x.n, `Fechas ajustadas según el calendario del sector: ${fmtDisplay(x.n.desde)} al ${fmtDisplay(x.n.hasta)} (${x.n.dias} días)`)) fallos++;
+    for(const x of pedCerrar) if(!await pedidoCerrar(x.ref, x.dup ? 'Pedido repetido: quedó el otro pedido con las mismas fechas.' : 'Se reemplazó por las fechas del calendario de vacaciones del sector.')) fallos++;
+    registrarCambio('Vacaciones', 'Calendario de vacaciones subido', `${P.archivo} · ${res.cambios} cambian fechas, ${res.nuevas} nuevas, ${res.iguales} sin cambios, ${res.anuladas} anuladas`);
+    let nAut = 0;
+    if(autorizarYa) nAut = await autorizarVarias(ids.filter(id=>{ const s = solicitudes.find(x=>x.id===id); return s && orgPuedeAutorizar(s.pid); }), 'Calendario de vacaciones');
+    CAL_PLAN = null; render();
+    const pend = ids.length - nAut;
+    abrirCalModal('Calendario aplicado', `<div class="vcal-res"><div><b>${res.cambios}</b><span>cambiaron fechas</span></div><div><b>${res.nuevas}</b><span>nuevas</span></div><div><b>${res.iguales}</b><span>sin cambios</span></div><div><b>${res.anuladas}</b><span>anuladas</span></div>${autorizarYa?`<div><b>${nAut}</b><span>autorizadas</span></div>`:''}</div>
+      <p>${pend>0 ? `Quedan <b>${pend}</b> en <b>Falta autorizar</b>. El jefe las ve en Vacaciones → Solicitudes con el botón <b>📅 Revisar y autorizar</b> (puede autorizarlas todas juntas).` : 'No queda nada pendiente de autorizar.'}</p>
+      <p class="note">Al autorizarlas, a cada empleado le llega el aviso en Mi Spotsline (Inicio y Seguimiento de mis trámites), con las fechas que había pedido si cambiaron.</p>
+      ${fallos ? `<div class="usr-hint">⚠ ${fallos} pedido(s) de Mi Spotsline no se pudieron actualizar. Las solicitudes en Vacaciones quedaron bien.</div>` : ''}
+      <div class="modal-actions"><button class="btn" id="vcalListo">Listo</button></div>`);
+    $('vcalListo').onclick = cerrarCalModal;
+  }
+  async function subirCalendario(file){
+    if(!puedeSubirCal()) return;
+    let lect = null;
+    try{ lect = await leerCalendario(file); }catch(e){ alert('No se pudo leer el Excel: ' + (e.message||e)); return; }
+    if(!lect){ alert('No encontré una hoja con las columnas Empleado (o Legajo), Desde y Hasta.'); return; }
+    await cargar();   // comparar contra lo último guardado
+    CAL_PLAN = planCalendario(lect, file.name);
+    mostrarPreview();
+  }
+
+  // ---- autorizar varias de una vez (un solo guardado) ----
+  async function autorizarVarias(ids, obsJ){
+    const yo = ACCESO.usuario || {}, ahora = new Date().toISOString();
+    const lista = ids.map(id=>solicitudes.find(s=>s.id===id)).filter(s=>s && !s.autorizo && orgPuedeAutorizar(s.pid));
+    if(!lista.length) return 0;
+    const al = {}; lista.forEach(s=>{ al[s.id] = alertasDe(s); });
+    let n = 0;
+    const ok = await mutar(d=>{ lista.forEach(s0=>{ const s = d.solicitudes.find(x=>x.id===s0.id); if(s && !s.cancelada && !s.autorizo){ s.autorizo = { nombre:yo.nombre, fecha:ahora, por:yo.nombre, alertas:al[s.id], obs:obsJ||'', uid:String(yo.id||'') }; n++; } }); });
+    if(!ok) return 0;
+    registrarCambio('Vacaciones', n===1 ? 'Solicitud autorizada' : `${n} solicitudes autorizadas juntas`, lista.map(s=>`${(empById(s.pid)||{}).nombre||s.pid} ${fmtDisplay(s.desde)}–${fmtDisplay(s.hasta)}${al[s.id].length?' (con obs.)':''}`).join(', ') + (obsJ?' · '+obsJ:''));
+    return n;
+  }
+  // ---- jefe: las del calendario que le toca autorizar ----
+  const calPendientes = () => (puedeAutorizar() || esAdmin()) ? solicitudes.filter(s=>s.cal && !s.autorizo && orgPuedeAutorizar(s.pid) && empById(s.pid)) : [];
+  function renderAvisoCalendario(){
+    const box = $('vacCalAviso'); if(!box) return;
+    const L = calPendientes(), ult = calendarios.length ? calendarios[calendarios.length-1] : null;
+    const hist = ult ? ` <span class="lnk" data-vcalhist="1">ver qué cambió en ${calendarios.length>1?'cada calendario':'el calendario'}</span>` : '';
+    if(!L.length){ box.innerHTML = ult ? `<div class="note" style="margin:0 0 8px">📅 Último calendario de vacaciones: subido por ${escHtml(ult.por||'')} el ${new Date(ult.fecha).toLocaleDateString('es-AR')}.${hist}</div>` : ''; return; }
+    const prox = L.filter(s=>(parseISO(s.desde) - new Date())/864e5 < 21).length;
+    box.innerHTML = `<div class="vcal-aviso"><div>📅 <b>Calendario de vacaciones:</b> hay <b>${L.length}</b> solicitud(es) de tu gente esperando tu autorización${prox?` (<b>${prox}</b> salen en menos de 3 semanas)`:''}.${hist}</div>
+      <button class="btn small" data-vcalaut="1">📅 Revisar y autorizar</button></div>`;
+  }
+  function abrirAutorizarCal(){
+    const L = calPendientes().slice().sort((a,b)=>a.desde.localeCompare(b.desde));
+    if(!L.length){ alert('No hay solicitudes del calendario pendientes de tu autorización.'); return; }
+    const sel = new Set(L.map(s=>s.id));
+    const pintar = ()=>{
+      const nSel = sel.size;
+      abrirCalModal('Autorizar el calendario de vacaciones', `<div class="note" style="margin-bottom:8px">Destildá las que no quieras autorizar todavía. Las demás se autorizan a nombre de <b>${escHtml((ACCESO.usuario||{}).nombre||'')}</b> y a cada empleado le llega el aviso en Mi Spotsline.</div>
+        <div style="overflow:auto; max-height:56vh"><table class="vcal-tab"><thead><tr><th><input type="checkbox" id="vcalTodas" ${nSel===L.length?'checked':''}></th><th>Persona</th><th>Fechas</th><th>Cambio respecto de lo pedido</th><th>Observaciones</th><th>Nota de Producción</th></tr></thead><tbody>${L.map(s=>{
+          const e = empById(s.pid) || {}, al = alertasDe(s), m = (s.modif||[])[0], antes = m && m.antes && (m.antes.desde!==s.desde || m.antes.hasta!==s.hasta) ? m.antes : null;
+          const dd = Math.round((parseISO(s.desde) - new Date())/864e5);
+          return `<tr><td><input type="checkbox" data-vcalsel="${s.id}" ${sel.has(s.id)?'checked':''}></td>
+            <td><b>${escHtml(e.nombre||s.pid)}</b><div class="note">${escHtml(e.sector||'')}${s.solRef?' · pedida en Mi Spotsline':''}</div></td>
+            <td class="mono" style="white-space:nowrap">${rngTxt(s)}${dd>=0 && dd<21?`<div class="note" style="color:var(--amber)">sale en ${dd} día(s)</div>`:''}</td>
+            <td>${antes ? `<span class="vcal-chip cambia">Cambió</span> <span class="note">había pedido ${fmtDisplay(antes.desde)} al ${fmtDisplay(antes.hasta)}</span>` : '<span class="note">Como pidió</span>'}</td>
+            <td style="max-width:230px">${al.length ? `<span class="vcal-obs" title="${escHtml(al.join('\n'))}">⚠ ${al.length}</span> <span class="note">${escHtml(al[0]).slice(0,60)}${al.length>1?'…':''}</span>` : '<span class="note" style="color:var(--good)">ok</span>'}</td>
+            <td class="note" style="max-width:240px">${escHtml(s.calNota||'')}</td></tr>`; }).join('')}</tbody></table></div>
+        <div class="field" style="margin-top:10px"><label>Comentario (opcional, queda registrado)</label><input type="text" id="vcalObsJ" maxlength="200" placeholder="Ej.: autorizado según calendario de Producción"></div>
+        <div class="modal-actions"><button class="btn secondary" id="vcalCancelar2">Cancelar</button><button class="btn" id="vcalAutorizar" ${nSel?'':'disabled'}>Autorizar ${nSel} seleccionada(s)</button></div>`);
+      $('vcalTodas').onchange = e=>{ if(e.target.checked) L.forEach(s=>sel.add(s.id)); else sel.clear(); pintar(); };
+      $('vacCalCuerpo').onchange = e=>{ const c = e.target.closest('[data-vcalsel]'); if(!c) return; if(c.checked) sel.add(c.dataset.vcalsel); else sel.delete(c.dataset.vcalsel); pintar(); };
+      $('vcalCancelar2').onclick = cerrarCalModal;
+      $('vcalAutorizar').onclick = async ()=>{
+        const ids = [...sel], conObs = ids.filter(id=>alertasDe(solicitudes.find(s=>s.id===id)).length).length;
+        if(!confirm(`Autorizar ${ids.length} solicitud(es) de vacaciones a nombre de ${(ACCESO.usuario||{}).nombre||''}.${conObs?`\n${conObs} tienen observaciones: quedan como "autorizadas con observaciones".`:''}\n\nA cada empleado le llega el aviso en Mi Spotsline. ¿Confirmás?`)) return;
+        const b = $('vcalAutorizar'); b.disabled = true; b.textContent = 'Autorizando…';
+        const obsJ = ($('vcalObsJ').value||'').trim();
+        const n = await autorizarVarias(ids, obsJ);
+        render();
+        abrirCalModal('Vacaciones autorizadas', `<p><b>${n}</b> solicitud(es) autorizada(s). A cada empleado le llega el aviso en Mi Spotsline.</p>${n<ids.length?`<div class="usr-hint">${ids.length-n} no se pudieron autorizar (quizás alguien las cambió recién). Revisalas en la lista.</div>`:''}
+          <div class="modal-actions"><button class="btn" id="vcalListo">Listo</button></div>`);
+        $('vcalListo').onclick = cerrarCalModal;
+      };
+    };
+    pintar();
+  }
+  function verHistorialCal(){
+    if(!calendarios.length) return;
+    const H = calendarios.slice().reverse();
+    abrirCalModal('Calendarios de vacaciones subidos', H.map((c,i)=>`<details ${i===0?'open':''} style="margin-bottom:10px"><summary><b>${new Date(c.fecha).toLocaleString('es-AR')}</b> · ${escHtml(c.por||'')} · ${escHtml(c.archivo||'')} — ${c.res?`${c.res.cambios} cambiaron, ${c.res.nuevas} nuevas, ${c.res.iguales} sin cambios, ${c.res.anuladas} anuladas`:''}</summary>
+      <table class="vcal-tab" style="margin-top:6px"><thead><tr><th>Persona</th><th>Qué pasó</th><th>Antes</th><th>Calendario</th></tr></thead><tbody>${(c.detalle||[]).filter(l=>l.a!=='Sin cambios').map(l=>`<tr><td>${escHtml(l.n)}</td><td>${escHtml(l.a)}</td><td class="note">${escHtml(l.antes||'')}</td><td class="mono">${escHtml(l.ahora||'')}</td></tr>`).join('') || '<tr><td colspan="4" class="note">Sin cambios respecto de lo cargado.</td></tr>'}</tbody></table></details>`).join('') + `<div class="modal-actions"><button class="btn" id="vcalListo">Cerrar</button></div>`);
+    $('vcalListo').onclick = cerrarCalModal;
+  }
+  const calChip = s => s.cal ? ` <span class="vcal-mini" title="${escHtml(`Del calendario de vacaciones (${new Date(s.cal.fecha).toLocaleDateString('es-AR')}, ${s.cal.por||''})${s.calNota?': '+s.calNota:''}`)}">📅</span>` : '';
+
   // ---- para el Portal del empleado ----
   async function asegurar(){ if(!cargado) await cargar(); }
   function feriadosActuales(){ return feriados.slice(); }
@@ -7124,7 +7492,7 @@ const Vac = (function(){
       .sort((a,b)=>b.desde.localeCompare(a.desde)).slice(0,24).map(s=>({
         desde:s.desde, hasta:s.hasta, dias:s.dias, ciclo:cicloLbl(cicloSol(s)),
         estado: s.cancelada ? 'cancelada' : (s.autorizo ? 'autorizada' : 'pendiente'),
-        autorizo: s.autorizo ? s.autorizo.nombre : '', autoriza: (!s.autorizo && !s.cancelada) ? orgAutoriza(p.id) : '', descuenta:(sal.imput[s.id]||[]).map(([y,d])=>`${d} del ${cicloLbl(y)}`).join(' + '), portal: !!s.solRef }));
+        autorizo: s.autorizo ? s.autorizo.nombre : '', autoriza: (!s.autorizo && !s.cancelada) ? orgAutoriza(p.id) : '', descuenta:(sal.imput[s.id]||[]).map(([y,d])=>`${d} del ${cicloLbl(y)}`).join(' + '), portal: !!s.solRef, antes: (()=>{ const m = (s.modif||[])[0]; return (m && m.antes && (m.antes.desde!==s.desde || m.antes.hasta!==s.hasta)) ? { desde:m.antes.desde, hasta:m.antes.hasta, dias:m.antes.dias } : null; })() }));
     return { ciclo:hoyC, lbl:cicloLbl(hoyC), periodo:`01/10/${hoyC} al 30/04/${hoyC+1}`, pendienteTotal:+tot.toFixed(1),
              actual:{ arrastre:act.arrastre, corresponde:act.corrCiclo, disponible:act.disponible, asignado:act.asignado, restante:act.restante }, ciclos, solicitudes:sols };
   }
