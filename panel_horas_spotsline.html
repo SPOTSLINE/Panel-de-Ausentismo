@@ -1719,7 +1719,7 @@
     <ul>
       <li>"Ausencia con aviso" ahora descuenta el jornal completo y se carga en Hs. Ausente Injust. (igual que la injustificada).</li>
       <li>Los días de actividad gremial/reunión sindical se pagan como jornal completo pero van a la columna "Hs. Lic Gremial" (no a Horas Normal).</li>
-      <li>Retiro anticipado (sale más de 30 min antes) descuenta esos minutos de Horas Normal, se cargan a Hs. Ausente Injust. y hace perder el presentismo.</li>
+      <li>Retiro anticipado (sale más de 30 min antes) descuenta esos minutos de Horas Normal, se cargan a Hs. Ausente Injust. y hace perder el presentismo. Desde el 1/12/2026 se detecta por el horario de salida en cualquier día con jornada programada (salvo jornada corta de toda la planta) y cuenta en el % de ausentismo diario.</li>
       <li>Personal mensual: todavía no tengo el listado/horario — dejé el filtro listo en "Ausentismo" para cuando lo compartas.</li>
     </ul>
   </div>
@@ -2361,6 +2361,42 @@ function duracionHuecoGremial(obs){
   return total;
 }
 const RA_FECHA_CORTE = new Date(2026, 8, 1); // 1/9/2026: desde acá rige la detección nueva por texto
+// Desde el 1/12/2026 el retiro anticipado se detecta también por horario
+// (salida anticipada de Lenox > RA_UMBRAL_MIN en un día con jornada programada),
+// salvo que ese día haya salido antes la mayoría de la planta (jornada corta
+// colectiva autorizada). Las quincenas anteriores no se tocan.
+const RA_FECHA_CORTE_HORARIO = new Date(2026, 11, 1);
+const _raColectivoCache = new WeakMap();
+// fecha -> true cuando al menos la mitad de quienes trabajaron ese día
+// (mínimo 5 personas) salió más de RA_UMBRAL_MIN antes.
+function diasSalidaColectiva(dataset){
+  if(!dataset || typeof dataset!=='object') return {};
+  const prev = _raColectivoCache.get(dataset);
+  if(prev && prev.n===dataset.length) return prev.map;
+  const porFecha = {};
+  for(const emp of dataset){
+    for(const d of (emp.dias||[])){
+      if(toMin(d.normales_teoricas)<=0) continue;
+      if(classifyDia(d.obs, emp.sector)!=='TRABAJO') continue;
+      const v = porFecha[d.date] || (porFecha[d.date] = {cortos:0, total:0});
+      v.total++;
+      if(toMin(d.salida_anticipada) > RA_UMBRAL_MIN) v.cortos++;
+    }
+  }
+  const map = {};
+  for(const [f, v] of Object.entries(porFecha)) if(v.total>=5 && v.cortos/v.total>=0.5) map[f] = true;
+  _raColectivoCache.set(dataset, {n:dataset.length, map});
+  return map;
+}
+// Retiro anticipado por horario (regla desde RA_FECHA_CORTE_HORARIO).
+function esRetiroPorHorario(dia, dataset){
+  const fecha = parseDateDMY(dia.date);
+  if(!(fecha >= RA_FECHA_CORTE_HORARIO)) return false;
+  if(dia.dia==='Sa' || dia.dia==='Do') return false;
+  if(toMin(dia.normales_teoricas)<=0) return false;
+  if(toMin(dia.salida_anticipada) <= RA_UMBRAL_MIN) return false;
+  return !diasSalidaColectiva(dataset || (typeof DATASET!=='undefined' ? DATASET : null))[dia.date];
+}
 function classifyAusentismoCode(dia, sector){
   const cat = classifyDia(dia.obs, sector);
   if(cat==='FERIADO') return 'F';
@@ -2377,6 +2413,8 @@ function classifyAusentismoCode(dia, sector){
     // en días de "jornada corta" programada.
     const u = (dia.obs||'').toUpperCase();
     if(u.includes('RETIRO ANTICIPADO')) return 'RA';
+    // Desde el 1/12/2026: también por horario (ver esRetiroPorHorario).
+    if(esRetiroPorHorario(dia)) return 'RA';
   } else {
     // Antes del 1/9/2026: se mantiene la regla original (comparación numérica
     // con el requisito de 8hs trabajadas), para no mover nada de períodos ya
@@ -2519,7 +2557,10 @@ function computeLiquidacion(dataset, roster, desde, hasta, esMensual){
         // o un permiso puntual con aviso), no se penaliza de nuevo. Sábados y domingos
         // no tienen jornada obligatoria, así que tampoco aplica acá.
         const umbralJornadaCompleta = esMensual ? jornadaDiariaMin : 8*60;
-        if(esDiaHabil && normalMin >= umbralJornadaCompleta && saMin > RA_UMBRAL_MIN){
+        const esRA = parseDateDMY(d.date) >= RA_FECHA_CORTE_HORARIO
+          ? esRetiroPorHorario(d, dataset)
+          : (normalMin >= umbralJornadaCompleta && saMin > RA_UMBRAL_MIN);
+        if(esDiaHabil && esRA){
           dayPay -= saMin;
           hsAusenteInjust += saMin;
           perdioPresentismo = true;
