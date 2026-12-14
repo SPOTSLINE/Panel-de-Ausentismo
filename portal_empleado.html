@@ -239,6 +239,7 @@ async function cargarYMostrar(toast){
     const r = await rpc('rrhh_emp_datos', { p_token:S.token });
     S.data = r; S.cfg = r.config || {};
     await cargarSugerencias();
+    await cargarMant();
     await cargarProduccion();
     if(r.debe_cambiar && S.clave){ pantallaClave(true); return; }
     if(!r.empleado){ $('#app').innerHTML = `<div class="card top"><h2>Sin datos</h2><p class="muted">Todavía no hay información tuya publicada. Avisale a RRHH.</p><button class="btn sec" onclick="salir()">Salir</button></div>`; return; }
@@ -270,7 +271,7 @@ function pie(){
 function mostrar(v, toast){
   if(v!=='escanear') pararQR();
   S.vista = v; window.scrollTo(0,0); marcaDeAgua();
-  const V = { inicio:vInicio, vacaciones:vVacaciones, pedirVac:vPedirVac, pedidos:vPedidos, datos:vDatos, pedirDatos:vPedirDatos, prestamos:vPrestamos, tramites:vTramites, sugerencias:vSugerencias, sugerir:vSugerir, produccion:vProduccion, escanear:vEscanear, clave:()=>pantallaClave(false) };
+  const V = { inicio:vInicio, vacaciones:vVacaciones, pedirVac:vPedirVac, pedidos:vPedidos, datos:vDatos, pedirDatos:vPedirDatos, prestamos:vPrestamos, tramites:vTramites, sugerencias:vSugerencias, sugerir:vSugerir, mant:vMant, mantPedir:vMantPedir, produccion:vProduccion, escanear:vEscanear, clave:()=>pantallaClave(false) };
   (V[v] || vInicio)();
   if(toast){ const t = document.createElement('div'); t.className = 'card'; t.style.cssText = 'border-color:var(--good);color:var(--good);font-size:14.5px'; t.textContent = toast;
     const w = $('#app'); const h = w.querySelector('.head, .back'); if(h && h.nextSibling) w.insertBefore(t, h.nextSibling); else w.prepend(t); setTimeout(()=>t.remove(), 6000); }
@@ -297,6 +298,7 @@ function vInicio(){
       <button class="tile" onclick="mostrar('tramites')"><div class="ico">📝</div><div><div class="t">Trámites</div><div class="s">Constancias, avisar una ausencia, consultas</div></div></button>
       <button class="tile" onclick="mostrar('datos')"><div class="ico">👤</div><div><div class="t">Mis datos</div><div class="s">Ver y pedir cambios</div></div></button>
       ${S.sugOk!==false ? `<button class="tile sug" onclick="mostrar('sugerencias')"><div class="ico" style="font-size:28px">💡</div><div><div class="t">Buzón de sugerencias</div><div class="s">${sugNuevas()?`<b style="color:var(--yellow)">${sugNuevas()} respuesta(s) nueva(s)</b>`:'Ideas para trabajar mejor, más rápido y con menos desperdicio'}</div></div></button>` : ''}
+      ${tileMant()}
       ${(e.prestamos||[]).length ? `<button class="tile" onclick="mostrar('prestamos')"><div class="ico">💵</div><div><div class="t">Préstamos</div><div class="s">${pr.length?`Saldo ${money(pr.reduce((t,p)=>t+p.saldo,0))}`:'Sin saldo pendiente'}</div></div></button>` : ''}
     </div>` + (recibosUrl() && S.cfg.recibosTexto ? `<div class="info">🧾 ${esc(S.cfg.recibosTexto)}</div>` : '') + pie();
 }
@@ -542,6 +544,124 @@ function vTramites(){
     }catch(e){ $('#tErr').textContent = msgError(e); } finally{ const b = $('#tEnviar'); if(b) b.disabled = false; }
   }
   pint();
+}
+
+
+// ---------- PEDIDOS A MANTENIMIENTO (desde 14/12/2026: entran a Mantenimiento del Panel de Producción; los asigna el jefe de producción) ----------
+const MANT_TIPOS = {
+  maquina:     { ico:'⚙️', t:'Máquina o equipo', s:'Una máquina o equipo de trabajo que falla o anda mal' },
+  edilicio:    { ico:'🏠', t:'Edilicio', s:'Techos, paredes, pisos, puertas, portones, baños, vestuarios' },
+  instalacion: { ico:'💡', t:'Instalaciones', s:'Electricidad, iluminación, aire comprimido, agua, gas' },
+  seguridad:   { ico:'⚠️', t:'Seguridad', s:'Algo peligroso: cables, pisos, protecciones, riesgo de accidente' },
+  otro:        { ico:'🔧', t:'Otro', s:'Cualquier otro arreglo que tenga que hacer mantenimiento' },
+};
+const MANT_SUB = { electrica:'Electricidad o iluminación', aire:'Aire comprimido', agua:'Agua, gas o baños' };
+const MANT_URG = { hoy:'Urgente (hoy)', '48':'En 48 hs', semana:'Esta semana', cuando:'Cuando se pueda' };
+const mants = () => (S.mant || []);
+const mantNovedades = () => mants().filter(x=>x.estado==='terminado' && x.cerrado && (Date.now()-Date.parse(x.cerrado)) < 3*864e5).length;
+async function cargarMant(){
+  try{ const r = await rpc('rrhh_emp_mis_mant', { p_token:S.token }); S.mant = (r && r.pedidos) || []; S.mantOk = true; }
+  catch(e){ if(e.message==='sin_funciones') S.mantOk = false; }
+}
+function tileMant(){
+  if(S.mantOk===false) return '';
+  const ab = mants().filter(x=>x.estado!=='terminado').length, nv = mantNovedades();
+  return `<button class="tile" onclick="mostrar('mant')"><div class="ico">🔧</div><div><div class="t">Pedido a mantenimiento</div><div class="s">${nv?`<b style="color:var(--yellow)">${nv} resuelto(s)</b>`:ab?ab+' pedido(s) en curso':'Máquinas, edilicio, instalaciones'}</div></div></button>`;
+}
+function mantEstado(x){
+  if(x.estado==='terminado') return x.rechazo ? ['No se va a hacer','rechazada'] : ['Resuelto','aprobada'];
+  if(x.estado==='aviso') return ['Recibido: el jefe lo asigna','pendiente'];
+  if(x.estado==='repuesto') return ['Esperando repuesto','pendiente'];
+  if(x.corriendo) return ['En reparación'+(x.tecnico?' · '+nomTitulo(x.tecnico):''),'pendiente'];
+  return ['Asignado'+(x.tecnico?' a '+nomTitulo(x.tecnico):''),'pendiente'];
+}
+function mantLugar(x){
+  const o = x.obj || {}, a = x.aviso || {};
+  if(o.k==='eq'){ const q = (S.mantEq||[]).find(e=>e.c===o.c); return (q ? q.n : o.c) + (a.donde ? ' · '+a.donde : ''); }
+  return (o.cat ? o.cat+': ' : '') + (o.t || a.donde || '');
+}
+function vMant(){
+  const L = mants();
+  const fila = x => { const a = x.aviso || {}, c = MANT_TIPOS[a.tipo] || {}, e = mantEstado(x);
+    return `<div class="ped"><div class="top"><b>${c.ico||'🔧'} ${esc(c.t||'Pedido')}${x.num?` <span class="muted small mono">#${esc(x.num)}</span>`:''}</b><span class="est ${e[1]}">${esc(e[0])}</span></div>
+      <div class="small" style="margin-top:6px"><b>${esc(mantLugar(x))}</b></div>
+      <div class="small" style="margin-top:4px">${esc(x.pedido||'')}</div>
+      <div class="muted small" style="margin-top:4px">${a.urgencia?esc(MANT_URG[a.urgencia]||'')+' · ':''}${x.paro?'máquina parada · ':''}enviado el ${esc(fmtFH(x.creado))}${x.foto?' · 📷 con foto':''}</div>
+      ${x.estado==='terminado' && (x.rechazo || x.hecho) ? `<div class="resp"><b>Mantenimiento:</b> ${esc(x.rechazo || x.hecho)}${x.cerrado?`<div class="muted small">${esc(fmtFH(x.cerrado))}</div>`:''}</div>` : ''}
+    </div>`; };
+  const ab = L.filter(x=>x.estado!=='terminado');
+  $('#app').innerHTML = volver() + `<h2>Pedido a mantenimiento</h2>
+    <div class="card top"><p class="small" style="margin-top:0;line-height:1.5">¿Se rompió algo, hay una máquina que anda mal, una pérdida, una luz quemada o algo peligroso? Pedilo acá. Lo recibe el <b>jefe de producción</b>, que se lo asigna a un técnico. Acá vas a ver cómo va${PUSH.estado==='activo'?' y te avisamos al celular':''}.</p>
+      <button class="btn" onclick="mostrar('mantPedir')">🔧 Hacer un pedido</button>
+      ${S.mantOk===false ? '<div class="warn">Los pedidos a mantenimiento todavía no están habilitados. Avisale a RRHH.</div>' : ''}</div>
+    ${ab.length ? `<h3>En curso</h3><div class="card">${ab.map(fila).join('')}</div>` : ''}
+    <h3>${ab.length?'Anteriores':'Mis pedidos'}</h3><div class="card">${L.filter(x=>x.estado==='terminado').map(fila).join('') || '<p class="muted small" style="margin:0">'+(ab.length?'Ninguno terminado todavía.':'Todavía no hiciste ninguno.')+'</p>'}</div>` + pie();
+}
+async function vMantPedir(){
+  const e = E();
+  let tipo = '', sub = '', parada = null, urg = 'cuando', foto = null;
+  if(!S.mantEq){ try{ const r = await rpc('rrhh_emp_mant_equipos', { p_token:S.token }); S.mantEq = (r && r.equipos) || []; }catch(x){ S.mantEq = []; } }
+  const areas = [...new Set(S.mantEq.map(x=>x.a))];
+  $('#app').innerHTML = volver('mant') + `<h2>Hacer un pedido a mantenimiento</h2>
+    <div class="card top">
+      <label class="f paso"><span class="pn">1</span>¿Qué es?</label>
+      <div class="sugcats">${Object.entries(MANT_TIPOS).map(([k,c])=>`<button type="button" class="sugcat" data-mt="${k}"><span class="ico">${c.ico}</span><b>${esc(c.t)}</b><span>${esc(c.s)}</span></button>`).join('')}</div>
+      <div id="mMaqW" class="hide">
+        <label class="f" for="mMaq">¿Qué máquina?</label>
+        <select id="mMaq"><option value="">Otra / no está en la lista</option>${areas.map(a=>`<optgroup label="${esc(a)}">${S.mantEq.filter(x=>x.a===a).map(x=>`<option value="${esc(x.c)}">${esc(x.n)}</option>`).join('')}</optgroup>`).join('')}</select>
+        <label class="f">¿Está parada? ¿No se puede trabajar?</label>
+        <div class="seg" id="mPar"><button type="button" data-p="1">Sí, está parada</button><button type="button" data-p="0">No, sigue andando</button></div>
+      </div>
+      <div id="mSubW" class="hide"><label class="f">¿Cuál?</label><div class="seg" id="mSub">${Object.entries(MANT_SUB).map(([k,t])=>`<button type="button" data-s="${k}">${esc(t)}</button>`).join('')}</div></div>
+      <label class="f paso" for="mDonde"><span class="pn">2</span>¿Dónde? <small id="mDondeOpc" class="hide">(opcional)</small></label>
+      <input id="mDonde" maxlength="200" placeholder="Ej.: baño de planta alta, cabina 2, portón de expedición" value="">
+      <label class="f paso" for="mQue"><span class="pn">3</span>¿Qué pasa?</label>
+      <textarea id="mQue" maxlength="1200" placeholder="Ej.: pierde aceite por abajo, no prende, gotea el techo cuando llueve"></textarea>
+      <label class="f paso"><span class="pn">4</span>¿Para cuándo hace falta?</label>
+      <div class="seg" id="mUrg">${['hoy','48','semana','cuando'].map(k=>`<button type="button" data-u="${k}" class="${k===urg?'on':''}">${esc(MANT_URG[k])}</button>`).join('')}</div>
+      <label class="f paso"><span class="pn">5</span>Foto <small>(opcional)</small></label>
+      <label class="btn sec" style="margin-top:0;cursor:pointer" for="mFoto">📷 Sacar o elegir una foto</label>
+      <input type="file" id="mFoto" accept="image/*" capture="environment" class="hide">
+      <div id="mFotoPrev"></div>
+      <button class="btn" id="mEnviar">Enviar pedido</button>
+      <div class="err" id="mErr"></div>
+      <div class="info">Va con tu nombre (${esc(nomTitulo(e.nombre))}, legajo ${esc(e.legajo)}) al jefe de producción. Cómo va lo ves en <b>Pedido a mantenimiento</b>.</div>
+    </div>`;
+  const err = t => { $('#mErr').textContent = t || ''; };
+  $('#app').addEventListener('input', ()=>err(''));
+  const pinta = () => {
+    document.querySelectorAll('[data-mt]').forEach(b=>b.classList.toggle('on', b.dataset.mt===tipo));
+    $('#mMaqW').classList.toggle('hide', tipo!=='maquina'); $('#mSubW').classList.toggle('hide', tipo!=='instalacion');
+    document.querySelectorAll('#mPar button').forEach(b=>b.classList.toggle('on', parada!=null && (b.dataset.p==='1')===parada));
+    document.querySelectorAll('#mSub button').forEach(b=>b.classList.toggle('on', b.dataset.s===sub));
+    document.querySelectorAll('#mUrg button').forEach(b=>b.classList.toggle('on', b.dataset.u===urg));
+    $('#mDondeOpc').classList.toggle('hide', !(tipo==='maquina' && $('#mMaq').value));
+  };
+  document.querySelectorAll('[data-mt]').forEach(b=>b.onclick = ()=>{ tipo = b.dataset.mt; if(tipo==='seguridad' && urg==='cuando') urg = 'hoy'; err(''); pinta(); });
+  document.querySelectorAll('#mPar button').forEach(b=>b.onclick = ()=>{ parada = b.dataset.p==='1'; if(parada) urg = 'hoy'; err(''); pinta(); });
+  document.querySelectorAll('#mSub button').forEach(b=>b.onclick = ()=>{ sub = b.dataset.s; err(''); pinta(); });
+  document.querySelectorAll('#mUrg button').forEach(b=>b.onclick = ()=>{ urg = b.dataset.u; pinta(); });
+  $('#mMaq').onchange = pinta;
+  $('#mFoto').onchange = async ev=>{ const f = ev.target.files && ev.target.files[0]; if(!f) return;
+    $('#mFotoPrev').innerHTML = '<div class="info">Preparando la foto…</div>';
+    try{ foto = await achicarFoto(f); $('#mFotoPrev').innerHTML = `<div style="position:relative;margin-top:10px"><img src="${foto}" alt="Foto adjunta" style="width:100%;border-radius:10px;display:block"><button type="button" class="btn danger" id="mFotoX" style="margin-top:6px">Quitar la foto</button></div>`;
+      $('#mFotoX').onclick = ()=>{ foto = null; $('#mFoto').value = ''; $('#mFotoPrev').innerHTML = ''; }; }
+    catch(x){ foto = null; $('#mFotoPrev').innerHTML = '<div class="warn">No se pudo usar esa foto. Probá con otra.</div>'; }
+  };
+  $('#mEnviar').onclick = async ()=>{
+    const maq = tipo==='maquina' ? $('#mMaq').value : '', donde = $('#mDonde').value.trim(), que = $('#mQue').value.trim();
+    const m = !tipo ? 'Elegí qué es (punto 1).' : tipo==='maquina' && parada==null ? 'Decí si la máquina está parada.' : tipo==='instalacion' && !sub ? 'Elegí qué instalación.' :
+              (!maq && donde.length < 2) ? 'Contá dónde es (punto 2).' : que.length < 5 ? 'Contá un poco más qué pasa (punto 3).' : '';
+    if(m){ err(m); return; }
+    $('#mEnviar').disabled = true; err('');
+    try{
+      const r = await rpc('rrhh_emp_mant_pedir', { p_token:S.token, p_datos:{ tipo, sub, maq, donde, que, parada:!!parada, urg }, p_foto:foto });
+      if(!r.ok){ err(({ demasiados:'Ya mandaste 10 pedidos hoy. Si es urgente, avisale a tu supervisor.', corta:'Contá un poco más qué pasa.', donde:'Contá dónde es.', foto:'La foto es muy pesada. Probá con otra.', sin_publicar:'Todavía no hay datos tuyos publicados. Avisale a RRHH.' })[r.error] || 'No se pudo enviar.'); return; }
+      S.vista = 'mant'; await recargar('🔧 Listo: tu pedido #'+r.num+' le llegó al jefe de producción.');
+    }catch(x){ err(msgError(x)); }
+    finally{ const b = $('#mEnviar'); if(b) b.disabled = false; }
+  };
+  pinta();
 }
 
 // ---------- BUZÓN DE SUGERENCIAS (las gestiona el jefe de producción) ----------
