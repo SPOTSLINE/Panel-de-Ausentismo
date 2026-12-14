@@ -115,6 +115,7 @@ const SB_URL = 'https://fzylibnqqjznaddgpsjt.supabase.co';
 const SB_KEY = 'sb_publishable_zHONcBODl6nbPiLS3TSrZw_D8MVJqeE';
 const INACTIVIDAD_MIN = 10;
 const RECIBOS_URL_DEF = 'https://rh21.com.ar/sistema/sueldosxxi/index.php/sisweb/SPOTSLINE';
+const RECIBOS_URL_SPL = 'https://rh21.com.ar/sistema/sueldosxxi/index.php/sisweb/SPL';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -133,7 +134,9 @@ const ESTADOS = { pendiente:'Pendiente', aprobada:'Aprobado', resuelta:'Respondi
 const CAMPOS = { domicilio:'Domicilio', localidad:'Localidad', cp:'Código postal', provincia:'Provincia', tel:'Teléfono / celular', mail:'Mail', hijos:'Hijos' };
 
 const S = { token: ss.get('rrhh_tok'), clave: null, data: null, vista: 'inicio', cfg: {} };
-const recibosUrl = () => S.cfg.recibosUrl || RECIBOS_URL_DEF;
+// SPL DISTRIBUIDORA (legajos SPL-) liquida en otra empresa de la plataforma de recibos
+const esSPL = () => { const e = (S.data && S.data.empleado) || {}; return /^SPL\b/i.test(String(e.empresa||'').trim()) || /^SPL-/i.test(String(e.id||'')); };
+const recibosUrl = () => esSPL() ? (S.cfg.recibosUrlSpl || RECIBOS_URL_SPL) : (S.cfg.recibosUrl || RECIBOS_URL_DEF);
 
 async function rpc(fn, args){
   let res;
