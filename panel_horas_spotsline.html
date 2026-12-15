@@ -6460,6 +6460,7 @@ const Vac = (function(){
     const filas = imp.map(([y,d])=>`<tr><td>Vacaciones corresponden al AÑO: ${cicloLbl(y)}</td><td class="c">X</td><td class="c">${e(d)}</td><td class="c">${e(+(((sal.C[y]||{}).pend)||0).toFixed(1))}</td><td class="c">${fmtFechaISO(s.desde)}</td><td class="c">${fmtFechaISO(s.hasta)}</td></tr>`).join('')
       + Array.from({length:Math.max(0,5-imp.length)}).map(()=>'<tr><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td></tr>').join('');
     const jefe = orgTit(orgAutoriza(p.id)) || (s.autorizo ? s.autorizo.nombre : '');
+    const hoyISO = fmtDateISO(new Date());
     const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Solicitud de vacaciones — ${e(p.nombre)}</title>
     <style>
       @page{size:A4;margin:16mm 14mm}
@@ -6474,10 +6475,15 @@ const Vac = (function(){
       .txt{font-size:12.5px;line-height:1.75;padding:6px 6px}
       .firmas td{height:30px} .acl{font-size:7px;vertical-align:top;color:#333}
       .pie{font-size:9px;color:#666;margin-top:10px}
+      .barra{max-width:180mm;margin:0 auto 14px;padding:10px 12px;background:#fff7d6;border:1px solid #e0c060;border-radius:6px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px}
+      .barra input{font-size:13px;padding:3px 6px} .barra button{font-size:13px;padding:5px 14px;cursor:pointer}
       @media print{.noprint{display:none}}
-    </style></head><body><div class="hoja">
+    </style></head><body>
+    <div class="barra noprint"><b>Fecha del formulario:</b> <input type="date" id="fFecha" value="${hoyISO}" max="${hoyISO}">
+      <button id="fImprimir">🖨 Imprimir</button><span style="color:#666;font-size:12px">Para otra fecha: cancelá la impresión, cambiá la fecha y tocá Imprimir. Esta barra no sale en el papel.</span></div>
+    <div class="hoja">
     <div class="cab"><img src="data:image/png;base64,${LOGO_SPL_NEGRO}" alt="Spotsline"><h1>Formulario de Solicitud de<br>Vacaciones</h1></div>
-    <div class="fecha">Fecha: ${new Date().toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit',year:'numeric'})}</div>
+    <div class="fecha">Fecha: <span id="fTxt">${fmtFechaISO(hoyISO)}</span></div>
     <table>
       <tr><td colspan="4" class="tit">DATOS PERSONALES</td></tr>
       <tr><td class="lbl">Apellido y Nombre:</td><td colspan="3">${e(p.nombre)}</td></tr>
@@ -6498,7 +6504,17 @@ const Vac = (function(){
       <tr><td>Recursos Humanos</td><td></td><td class="acl">ACLARACIÓN</td></tr>
     </table>
     <div class="pie">Impreso desde el Panel de RRHH el ${new Date().toLocaleString('es-AR')}${s.autorizo?` · autorizada por ${e(s.autorizo.nombre)} el ${fmtDisplay(String(s.autorizo.fecha).slice(0,10))}`:' · pendiente de autorización'}.</div>
-    </div><script>window.onload=()=>{ window.print(); }<\/script></body></html>`;
+    </div><script>
+      const HOY = ${JSON.stringify(hoyISO)}, DET = ${JSON.stringify(`${p.nombre} · ${fmtDisplay(s.desde)} a ${fmtDisplay(s.hasta)}`)};
+      const inp = document.getElementById('fFecha'), txt = document.getElementById('fTxt');
+      const fmt = v => { const [y,m,d] = v.split('-'); return d+'/'+m+'/'+y; };
+      inp.addEventListener('change', ()=>{ if(!inp.value || inp.value > HOY) inp.value = HOY; txt.textContent = fmt(inp.value); });
+      document.getElementById('fImprimir').addEventListener('click', ()=>{
+        if(inp.value && inp.value !== HOY){ try{ window.opener && window.opener.registrarCambio('Vacaciones', 'Formulario de vacaciones impreso con otra fecha', DET + ' · fecha del formulario ' + fmt(inp.value)); }catch(e){} }
+        window.print();
+      });
+      window.onload=()=>{ window.print(); };
+    <\/script></body></html>`;
     const w = window.open('', '_blank');
     if(!w){ alert('El navegador bloqueó la ventana de impresión. Permití ventanas emergentes para este sitio.'); return; }
     w.document.open(); w.document.write(html); w.document.close();
