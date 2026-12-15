@@ -5969,7 +5969,7 @@ function liqPersona(pid){ return PERSONAL.find(x=>x.id===pid) || { nombre:pid, l
 function liqFecha(s){ return fmtFechaISO(s); }
 async function revisarLiq(){
   if(!liqPuede()) return;
-  try{ const r = await leerFilaEstricta('vacaciones_v1'); if(r.ok) LIQ.sols = (r.valor && Array.isArray(r.valor.solicitudes)) ? r.valor.solicitudes : []; }catch(e){}
+  try{ const r = await leerFilaEstricta('vacaciones_v1'); if(r.ok){ LIQ.sols = (r.valor && Array.isArray(r.valor.solicitudes)) ? r.valor.solicitudes : []; LIQ.mail = (r.valor && r.valor.liqMail) || ''; } }catch(e){}
   pintarAvisoLiq();
   if(document.getElementById('overlayRH').classList.contains('open') && document.getElementById('liqLista')) pintarListaLiq();
 }
@@ -5992,6 +5992,61 @@ function abrirLiq(){
 function liqTexto(L){
   return L.map(s=>{ const p = liqPersona(s.pid); return `${p.nombre} — Leg. ${p.legajo==null?'':p.legajo} — ${p.empresa||''} — del ${liqFecha(s.desde)} al ${liqFecha(s.hasta)} (${s.dias} días)`; }).join('\n');
 }
+const LIQ_DIAS = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+function liqFechaLarga(iso){ const [y,m,d] = iso.split('-').map(Number); return `${LIQ_DIAS[new Date(y,m-1,d).getDay()]} ${liqFecha(iso)}`; }
+function liqMailTexto(L){
+  const emp = {};
+  L.forEach(s=>{ const p = liqPersona(s.pid); (emp[p.empresa||'Sin empresa'] = emp[p.empresa||'Sin empresa'] || []).push({s, p}); });
+  const linea = '────────────────────────────';
+  let t = `Hola, ¿cómo están?\n\nLes pedimos por favor la liquidación de las siguientes vacaciones:\n`;
+  Object.keys(emp).sort().forEach(e=>{
+    t += `\n${linea}\n${e.toUpperCase()}\n${linea}\n`;
+    emp[e].sort((a,b)=>a.s.desde.localeCompare(b.s.desde) || String(a.p.nombre).localeCompare(String(b.p.nombre))).forEach(({s,p})=>{
+      t += `\n▪ ${p.nombre}  (Legajo ${p.legajo==null?'':p.legajo})\n    Desde el ${liqFechaLarga(s.desde)} hasta el ${liqFechaLarga(s.hasta)}\n    ${s.dias} días corridos\n`;
+    });
+  });
+  t += `\n${linea}\nTotal: ${L.length} persona${L.length===1?'':'s'}.\n\nMuchas gracias.\nSaludos,\n${ACCESO.usuario ? ACCESO.usuario.nombre : ''}\nRecursos Humanos — Spotsline`;
+  return t;
+}
+function liqMailHtml(L){
+  const e = escHtml, emp = {};
+  L.forEach(s=>{ const p = liqPersona(s.pid); (emp[p.empresa||'Sin empresa'] = emp[p.empresa||'Sin empresa'] || []).push({s, p}); });
+  const td = 'padding:9px 12px;border-bottom:1px solid #ececec;font-size:14px;color:#2b2f36;';
+  const th = 'padding:9px 12px;text-align:left;font-size:12px;letter-spacing:.4px;text-transform:uppercase;color:#6b6f76;background:#fafafa;border-bottom:2px solid #f2b705;';
+  const bloques = Object.keys(emp).sort().map(nom=>{
+    const filas = emp[nom].sort((a,b)=>a.s.desde.localeCompare(b.s.desde) || String(a.p.nombre).localeCompare(String(b.p.nombre))).map(({s,p},i)=>
+      `<tr style="background:${i%2?'#fffbea':'#ffffff'}"><td style="${td}"><b>${e(p.nombre)}</b></td><td style="${td}text-align:center">${e(p.legajo==null?'':p.legajo)}</td>
+       <td style="${td}">${e(liqFechaLarga(s.desde))}</td><td style="${td}">${e(liqFechaLarga(s.hasta))}</td><td style="${td}text-align:center"><span style="background:#2b2f36;color:#f2b705;border-radius:10px;padding:2px 9px;font-weight:bold">${e(s.dias)}</span></td></tr>`).join('');
+    return `<tr><td style="padding:18px 0 6px"><div style="display:inline-block;background:#2b2f36;color:#ffffff;font-size:13px;font-weight:bold;letter-spacing:.6px;padding:6px 14px;border-radius:6px;border-left:5px solid #f2b705">${e(nom.toUpperCase())}</div></td></tr>
+      <tr><td><table cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;border:1px solid #ececec">
+        <tr><th style="${th}">Colaborador</th><th style="${th}text-align:center">Legajo</th><th style="${th}">Desde</th><th style="${th}">Hasta</th><th style="${th}text-align:center">Días</th></tr>${filas}</table></td></tr>`;
+  }).join('');
+  const yo = ACCESO.usuario ? ACCESO.usuario.nombre : '';
+  return `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#f4f4f4">
+  <table cellpadding="0" cellspacing="0" width="100%" style="background:#f4f4f4"><tr><td align="center" style="padding:20px 10px">
+  <table cellpadding="0" cellspacing="0" width="680" style="background:#ffffff;border-radius:10px;font-family:Segoe UI,Arial,sans-serif">
+    <tr><td style="background:#2b2f36;padding:18px 24px;border-radius:10px 10px 0 0;border-bottom:4px solid #f2b705">
+      <span style="color:#f2b705;font-size:12px;font-weight:bold;letter-spacing:1px">SPOTSLINE · RECURSOS HUMANOS</span><br>
+      <span style="color:#ffffff;font-size:20px;font-weight:bold">Liquidación de vacaciones</span></td></tr>
+    <tr><td style="padding:22px 24px 4px;font-size:14.5px;color:#2b2f36;line-height:1.55">Hola, ¿cómo están?<br><br>Les pedimos por favor la liquidación de las siguientes vacaciones:</td></tr>
+    <tr><td style="padding:0 24px"><table cellpadding="0" cellspacing="0" width="100%">${bloques}</table></td></tr>
+    <tr><td style="padding:16px 24px 0"><div style="background:#fffbea;border:1px solid #f2d36b;border-radius:8px;padding:10px 14px;font-size:14px;color:#2b2f36">Total: <b>${L.length} persona${L.length===1?'':'s'}</b> · ${L.reduce((t,s)=>t+(Number(s.dias)||0),0)} días corridos en total</div></td></tr>
+    <tr><td style="padding:20px 24px 24px;font-size:14.5px;color:#2b2f36;line-height:1.55">Muchas gracias.<br>Saludos,<br><b>${e(yo)}</b><br><span style="color:#6b6f76">Recursos Humanos — Spotsline</span></td></tr>
+  </table></td></tr></table></body></html>`;
+}
+function liqB64(t){ const b = new TextEncoder().encode(t); let s = ''; for(let i=0;i<b.length;i+=0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i+0x8000)); return btoa(s); }
+function liqDescargarEml(para, asunto, html){
+  const eml = [`To: ${para}`, `Subject: =?UTF-8?B?${liqB64(asunto)}?=`, 'X-Unsent: 1', 'MIME-Version: 1.0', 'Content-Type: text/html; charset="utf-8"', 'Content-Transfer-Encoding: base64', '',
+    liqB64(html).replace(/(.{76})/g, '$1\r\n')].join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([eml], { type:'message/rfc822' }));
+  a.download = `Liquidacion vacaciones ${liqISO(new Date())}.eml`; document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}
+async function liqGuardarMail(m){
+  if(m===(LIQ.mail||'')) return;
+  const r = await leerFilaEstricta('vacaciones_v1'); if(!r.ok || !r.valor) return;
+  if(await guardarFilaSupabase('vacaciones_v1', { ...r.valor, liqMail:m, updatedAt:new Date().toISOString() })) LIQ.mail = m;
+}
 function pintarListaLiq(){
   const box = document.getElementById('liqLista'); if(!box) return;
   if(!LIQ.sols){ box.innerHTML = '<div class="empty-hint" style="padding:16px">Cargando…</div>'; return; }
@@ -6005,7 +6060,10 @@ function pintarListaLiq(){
   box.innerHTML = `<div style="display:flex;gap:2px;border-bottom:1px solid var(--border,#333);margin-bottom:8px"><button class="sub-btn ${LIQ.ver==='pend'?'active':''}" data-liqver="pend">Para pedir (${L.length})</button><button class="sub-btn ${LIQ.ver==='hist'?'active':''}" data-liqver="hist">Ya pedidas (${H.length})</button></div>
     ${LIQ.ver==='pend' ? (L.length ? `<div class="note" style="margin-bottom:8px">Vacaciones autorizadas que empiezan hasta el domingo ${liqFecha(liqLimite())}. Pedí la liquidación al estudio y confirmá acá: el aviso desaparece cuando todas estén confirmadas.</div>
       <div class="table-wrap"><table><thead><tr><th></th><th>Persona</th><th>Desde</th><th>Hasta</th><th>Días</th></tr></thead><tbody>${L.map(s=>fila(s,true)).join('')}</tbody></table></div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap"><button class="btn secondary" id="liqCopiar">📋 Copiar lista para el estudio</button><button class="btn" id="liqOk">✔ Ya pedí la liquidación</button></div>`
+      <div class="field" style="margin-top:12px"><label>Mail del estudio (queda guardado; varios separados por coma)</label><input type="text" id="liqMail" placeholder="estudio@ejemplo.com" value="${escHtml(LIQ.mail||'')}"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;flex-wrap:wrap"><button class="btn secondary" id="liqCopiar">📋 Copiar lista</button><button class="btn secondary" id="liqEnviar" title="Descarga el mail con formato: abrilo y se abre en Outlook listo para enviar">✉ Mail al estudio (Outlook)</button><button class="btn" id="liqOk">✔ Ya pedí la liquidación</button></div>
+      <div style="text-align:right;margin-top:6px"><a href="#" id="liqTexto" style="font-size:12px">o abrir el mail en texto simple (sin colores)</a></div>
+      <div class="note" id="liqNotaMail" style="display:none;margin-top:8px;text-align:right">Se descargó el mail: abrilo (abajo o arriba en el navegador, en Descargas) y se abre en Outlook listo para enviar. Cuando lo envíes, tocá <b>✔ Ya pedí la liquidación</b>.</div>`
       : '<div class="empty-hint" style="padding:16px">No hay vacaciones pendientes de pedir al estudio. 👍</div>')
     : (H.length ? `<div class="note" style="margin-bottom:8px">Confirmadas en los últimos 30 días. "Deshacer" la vuelve a la lista para pedir.</div><div class="table-wrap"><table><thead><tr><th>Persona</th><th>Desde</th><th>Hasta</th><th>Días</th><th>Confirmó</th><th></th></tr></thead><tbody>${H.map(s=>fila(s,false)).join('')}</tbody></table></div>`
       : '<div class="empty-hint" style="padding:16px">Todavía no hay confirmaciones.</div>')}`;
@@ -6014,6 +6072,23 @@ function pintarListaLiq(){
   const cp = document.getElementById('liqCopiar');
   if(cp) cp.onclick = async ()=>{ const ids = sel(); const txt = liqTexto(L.filter(s=>ids.includes(s.id)));
     try{ await navigator.clipboard.writeText(txt); cp.textContent = '✔ Copiado'; setTimeout(()=>{ cp.textContent = '📋 Copiar lista para el estudio'; }, 1800); }catch(e){ prompt('Copiá la lista:', txt); } };
+  const en = document.getElementById('liqEnviar');
+  if(en) en.onclick = async ()=>{ const ids = sel(); if(!ids.length){ alert('Tildá al menos una.'); return; }
+    const para = (document.getElementById('liqMail').value||'').trim().replace(/\s*[;,]\s*/g, ',');
+    if(para && !/^[^@\s,]+@[^@\s,]+\.[^@\s,]+(,[^@\s,]+@[^@\s,]+\.[^@\s,]+)*$/.test(para)){ alert('Revisá el mail del estudio.'); return; }
+    const Ls = L.filter(s=>ids.includes(s.id));
+    const desde = Ls.map(s=>s.desde).sort()[0], hasta = Ls.map(s=>s.desde).sort().pop();
+    const asunto = `Liquidación de vacaciones — inicio ${desde===hasta ? liqFecha(desde) : liqFecha(desde)+' al '+liqFecha(hasta)}`;
+    liqDescargarEml(para, asunto, liqMailHtml(Ls));
+    document.getElementById('liqNotaMail').style.display = '';
+    liqGuardarMail(para); };
+  const tx = document.getElementById('liqTexto');
+  if(tx) tx.onclick = ev=>{ ev.preventDefault(); const ids = sel(); if(!ids.length){ alert('Tildá al menos una.'); return; }
+    const para = (document.getElementById('liqMail').value||'').trim().replace(/\s*[;,]\s*/g, ',');
+    const Ls = L.filter(s=>ids.includes(s.id)), d = Ls.map(s=>s.desde).sort();
+    const asunto = `Liquidación de vacaciones — inicio ${d[0]===d[d.length-1] ? liqFecha(d[0]) : liqFecha(d[0])+' al '+liqFecha(d[d.length-1])}`;
+    window.location.href = `mailto:${encodeURIComponent(para).replace(/%2C/g, ',').replace(/%40/g, '@')}?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(liqMailTexto(Ls))}`;
+    liqGuardarMail(para); };
   const ok = document.getElementById('liqOk');
   if(ok) ok.onclick = async ()=>{ const ids = sel(); if(!ids.length){ alert('Tildá al menos una.'); return; }
     if(!confirm(`¿Confirmás que pediste al estudio la liquidación de ${ids.length} vacaci${ids.length===1?'ón':'ones'}?`)) return;
