@@ -963,6 +963,7 @@
 
   <div class="usr-aviso" id="avisoJefe" style="display:none; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:10px 0; border-color:var(--danger);"></div>
   <div class="usr-aviso" id="avisoNov" style="display:none; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:10px 0; border-color:var(--danger);"></div>
+  <div class="usr-aviso" id="avisoLiq" style="display:none; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:10px 0; border-color:var(--danger);"></div>
   <section id="tab-detalle" class="tabpanel">
     <div id="printFlexHead">
       <div class="print-header" style="display:none">
@@ -4386,6 +4387,7 @@ const ACCIONES_DEF = [
   {id:'personal',   label:'Editar el listado de personal (modalidad, empresa, importar Excel)'},
   {id:'vacaciones', label:'Cargar solicitudes de vacaciones'},
   {id:'vacAutorizar', label:'Autorizar vacaciones (jefe) — solo de la gente a su cargo según el organigrama'},
+  {id:'vacLiquidar', label:'Aviso de vacaciones a liquidar (pedir la liquidación al estudio y confirmarla)'},
   {id:'ropa',       label:'Gestionar la entrega de ropa (talles, prendas, entregas e imprimir el formulario con DNI)'},
   {id:'datosVer',   label:'Ver datos personales (DNI, CUIL, domicilio, nacimiento, contacto)'},
   {id:'datosEditar',label:'Editar datos personales'},
@@ -4599,6 +4601,7 @@ async function boot(){
   renderTabsNuevas();
   iniciarAvisosJefe();
   iniciarNovedades();
+  iniciarLiq();
 }
 
 // ====== pestaña Usuarios (solo administrador) ======
@@ -5948,6 +5951,94 @@ function iniciarNovedades(){
   if(location.hash==='#novedades'){ setTimeout(abrirNovedades, 800); try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){} }
 }
 
+// ---- VACACIONES A LIQUIDAR: aviso para pedir la liquidación al estudio ----
+// Quien tiene el permiso "vacLiquidar" ve las vacaciones AUTORIZADAS que empiezan desde el lunes de esta semana
+// hasta el domingo de la semana próxima (y las anteriores que quedaron sin confirmar) hasta que confirma
+// "Ya pedí la liquidación". La marca queda en la solicitud: s.liq = {por, fecha}. Si cambian las fechas se borra.
+// El Panel de Paneles muestra el mismo aviso con la misma regla. Abrir el panel con #liquidar va directo.
+const LIQ = { inicio:'2026-12-21', timer:null, sols:null };
+function liqISO(d){ return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+function liqLimite(hoy){ const d = new Date(hoy || new Date()); d.setHours(12,0,0,0); const back = (d.getDay()+6)%7; d.setDate(d.getDate()-back+13); return liqISO(d); }
+function liqPendientes(sols, hoy){
+  const lim = liqLimite(hoy);
+  return (sols||[]).filter(s=>s && !s.cancelada && s.autorizo && !s.liq && s.desde>=LIQ.inicio && s.desde<=lim)
+    .sort((a,b)=>a.desde.localeCompare(b.desde) || String(a.pid).localeCompare(String(b.pid)));
+}
+const liqPuede = () => puede('vacLiquidar');
+function liqPersona(pid){ return PERSONAL.find(x=>x.id===pid) || { nombre:pid, legajo:'', empresa:'' }; }
+function liqFecha(s){ return fmtFechaISO(s); }
+async function revisarLiq(){
+  if(!liqPuede()) return;
+  try{ const r = await leerFilaEstricta('vacaciones_v1'); if(r.ok) LIQ.sols = (r.valor && Array.isArray(r.valor.solicitudes)) ? r.valor.solicitudes : []; }catch(e){}
+  pintarAvisoLiq();
+  if(document.getElementById('overlayRH').classList.contains('open') && document.getElementById('liqLista')) pintarListaLiq();
+}
+function pintarAvisoLiq(sols){
+  if(sols) LIQ.sols = sols;
+  const el = document.getElementById('avisoLiq'); if(!el) return;
+  const L = liqPuede() ? liqPendientes(LIQ.sols) : [];
+  if(!L.length){ el.style.display = 'none'; el.innerHTML = ''; return; }
+  const nombres = [...new Set(L.map(s=>orgCorto(liqPersona(s.pid).nombre||'')))];
+  el.innerHTML = `<span>💼 <b>${L.length} vacaci${L.length===1?'ón':'ones'} para pedir la liquidación al estudio</b> — ${escHtml(nombres.slice(0,6).join(', '))}${nombres.length>6?'…':''}</span><button class="btn small" id="avisoLiqVer">Ver y confirmar</button>`;
+  el.style.display = 'flex';
+  document.getElementById('avisoLiqVer').onclick = abrirLiq;
+}
+function abrirLiq(){
+  if(!liqPuede()){ alert('Tu usuario no tiene el permiso "Aviso de vacaciones a liquidar" (se da en Usuarios del Panel de Paneles).'); return; }
+  rhModal('Vacaciones para pedir la liquidación al estudio', '<div id="liqLista"><div class="empty-hint" style="padding:16px">Cargando…</div></div>');
+  document.getElementById('rhModalCerrar').onclick = rhCerrarModal;
+  LIQ.ver = 'pend'; pintarListaLiq(); revisarLiq();
+}
+function liqTexto(L){
+  return L.map(s=>{ const p = liqPersona(s.pid); return `${p.nombre} — Leg. ${p.legajo==null?'':p.legajo} — ${p.empresa||''} — del ${liqFecha(s.desde)} al ${liqFecha(s.hasta)} (${s.dias} días)`; }).join('\n');
+}
+function pintarListaLiq(){
+  const box = document.getElementById('liqLista'); if(!box) return;
+  if(!LIQ.sols){ box.innerHTML = '<div class="empty-hint" style="padding:16px">Cargando…</div>'; return; }
+  const L = liqPendientes(LIQ.sols);
+  const hace = liqISO(new Date(Date.now()-30*86400000));
+  const H = LIQ.sols.filter(s=>s.liq && !s.cancelada && s.desde>=hace).sort((a,b)=>b.liq.fecha.localeCompare(a.liq.fecha));
+  const fila = (s, chk)=>{ const p = liqPersona(s.pid);
+    return `<tr>${chk?`<td><input type="checkbox" data-liqsel="${escHtml(s.id)}" checked></td>`:''}<td><b>${escHtml(p.nombre)}</b><div class="muted" style="font-size:11px">Leg. ${escHtml(p.legajo==null?'':p.legajo)} · ${escHtml(p.empresa||'')}</div></td>
+      <td class="mono">${liqFecha(s.desde)}</td><td class="mono">${liqFecha(s.hasta)}</td><td class="mono">${escHtml(s.dias)}</td>
+      ${chk?'':`<td style="font-size:11.5px">${escHtml(s.liq.por||'')}<br><span class="muted">${new Date(s.liq.fecha).toLocaleDateString('es-AR')}</span></td><td><button class="btn secondary small" data-liqdes="${escHtml(s.id)}">Deshacer</button></td>`}</tr>`; };
+  box.innerHTML = `<div style="display:flex;gap:2px;border-bottom:1px solid var(--border,#333);margin-bottom:8px"><button class="sub-btn ${LIQ.ver==='pend'?'active':''}" data-liqver="pend">Para pedir (${L.length})</button><button class="sub-btn ${LIQ.ver==='hist'?'active':''}" data-liqver="hist">Ya pedidas (${H.length})</button></div>
+    ${LIQ.ver==='pend' ? (L.length ? `<div class="note" style="margin-bottom:8px">Vacaciones autorizadas que empiezan hasta el domingo ${liqFecha(liqLimite())}. Pedí la liquidación al estudio y confirmá acá: el aviso desaparece cuando todas estén confirmadas.</div>
+      <div class="table-wrap"><table><thead><tr><th></th><th>Persona</th><th>Desde</th><th>Hasta</th><th>Días</th></tr></thead><tbody>${L.map(s=>fila(s,true)).join('')}</tbody></table></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap"><button class="btn secondary" id="liqCopiar">📋 Copiar lista para el estudio</button><button class="btn" id="liqOk">✔ Ya pedí la liquidación</button></div>`
+      : '<div class="empty-hint" style="padding:16px">No hay vacaciones pendientes de pedir al estudio. 👍</div>')
+    : (H.length ? `<div class="note" style="margin-bottom:8px">Confirmadas en los últimos 30 días. "Deshacer" la vuelve a la lista para pedir.</div><div class="table-wrap"><table><thead><tr><th>Persona</th><th>Desde</th><th>Hasta</th><th>Días</th><th>Confirmó</th><th></th></tr></thead><tbody>${H.map(s=>fila(s,false)).join('')}</tbody></table></div>`
+      : '<div class="empty-hint" style="padding:16px">Todavía no hay confirmaciones.</div>')}`;
+  box.querySelectorAll('[data-liqver]').forEach(b=>b.onclick = ()=>{ LIQ.ver = b.dataset.liqver; pintarListaLiq(); });
+  const sel = ()=>[...box.querySelectorAll('[data-liqsel]:checked')].map(x=>x.dataset.liqsel);
+  const cp = document.getElementById('liqCopiar');
+  if(cp) cp.onclick = async ()=>{ const ids = sel(); const txt = liqTexto(L.filter(s=>ids.includes(s.id)));
+    try{ await navigator.clipboard.writeText(txt); cp.textContent = '✔ Copiado'; setTimeout(()=>{ cp.textContent = '📋 Copiar lista para el estudio'; }, 1800); }catch(e){ prompt('Copiá la lista:', txt); } };
+  const ok = document.getElementById('liqOk');
+  if(ok) ok.onclick = async ()=>{ const ids = sel(); if(!ids.length){ alert('Tildá al menos una.'); return; }
+    if(!confirm(`¿Confirmás que pediste al estudio la liquidación de ${ids.length} vacaci${ids.length===1?'ón':'ones'}?`)) return;
+    ok.disabled = true; await liqMarcar(ids, true); };
+  box.querySelectorAll('[data-liqdes]').forEach(b=>b.onclick = async ()=>{ if(confirm('¿Volver a ponerla como pendiente de pedir al estudio?')) await liqMarcar([b.dataset.liqdes], false); });
+}
+async function liqMarcar(ids, marcar){
+  const r = await leerFilaEstricta('vacaciones_v1');
+  if(!r.ok || !r.valor || !Array.isArray(r.valor.solicitudes)){ alert('No se pudo conectar para guardar. Probá de nuevo.'); pintarListaLiq(); return false; }
+  const data = r.valor, yo = ACCESO.usuario ? ACCESO.usuario.nombre : '', ahora = new Date().toISOString(), hechas = [];
+  data.solicitudes.forEach(s=>{ if(!ids.includes(s.id)) return; if(marcar){ if(!s.liq){ s.liq = { por:yo, fecha:ahora }; hechas.push(s); } } else if(s.liq){ delete s.liq; hechas.push(s); } });
+  if(!await guardarFilaSupabase('vacaciones_v1', { ...data, updatedAt:ahora })){ alert('No se pudo guardar. Probá de nuevo.'); pintarListaLiq(); return false; }
+  LIQ.sols = data.solicitudes;
+  if(hechas.length) registrarCambio('Vacaciones', marcar ? 'Liquidación pedida al estudio' : 'Liquidación: se deshizo la confirmación',
+    hechas.map(s=>`${liqPersona(s.pid).nombre} ${liqFecha(s.desde)} a ${liqFecha(s.hasta)} (${s.dias} días)`).join(' · '));
+  pintarAvisoLiq(); pintarListaLiq();
+  return true;
+}
+function iniciarLiq(){
+  if(!liqPuede()) return;
+  revisarLiq();
+  if(!LIQ.timer) LIQ.timer = setInterval(()=>{ if(!document.hidden) revisarLiq(); }, 5*60*1000);
+  if(location.hash==='#liquidar'){ setTimeout(abrirLiq, 800); try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){} }
+}
+
 // ---- ficha de la persona (todo lo que hay de ella en un solo lugar) ----
 async function abrirFicha(id){
   const p = PERSONAL.find(x=>x.id===id); if(!p) return;
@@ -6236,6 +6327,7 @@ const Vac = (function(){
     ajustes = data.ajustes; corrManual = data.corrManual; pendManual = data.pendManual; calendarios = Array.isArray(data.calendarios) ? data.calendarios : []; invalidar();
     portalProgramarPublicacion();
     try{ pintarAvisoJefe(solicitudesTodas); actualizarAvisosJefes(solicitudesTodas); }catch(e){}
+    try{ pintarAvisoLiq(solicitudesTodas); }catch(e){}
     return true;
   }
   function msg(t, err){ const el=$('vacFormMsg'); el.textContent=t; el.style.color = err ? 'var(--danger)' : 'var(--good)'; }
@@ -6415,7 +6507,7 @@ const Vac = (function(){
         s.alertaFecha = !s.fraccion && !validateStartDate(n.desde);
         s.modif = [...(s.modif||[]), { por:yo, fecha:new Date().toISOString(), antes, motivo }];
         if(s.autorizo) s.autorizo = mantener ? { nombre:yo, fecha:new Date().toISOString(), por:yo, alertas:al, obs:'Fechas cambiadas' + (motivo?': '+motivo:'') } : null;
-        if(s.firmado) delete s.firmado;
+        if(s.firmado) delete s.firmado; if(s.liq) delete s.liq;
       });
       if(!ok){ b.disabled = false; b.textContent = 'Guardar fechas'; return; }
       registrarCambio('Vacaciones', 'Fechas cambiadas', `${e0.nombre||s0.pid} · ${fmtDisplay(antes.desde)} a ${fmtDisplay(antes.hasta)} (${antes.dias} días) → ${fmtDisplay(n.desde)} a ${fmtDisplay(n.hasta)} (${n.dias} días)${s0.autorizo?(mantener?' · sigue autorizada ('+yo+')':' · vuelve a falta autorizar'):''}${motivo?' · '+motivo:''}`);
@@ -7422,7 +7514,7 @@ const Vac = (function(){
           s.modif = [...(s.modif||[]), { por:yo, fecha:ahora, antes, motivo:CAL_MOTIVO }];
           s.motivoCambio = CAL_MOTIVO;
           if(s.autorizo) s.autorizo = null;
-          if(s.firmado) delete s.firmado;
+          if(s.firmado) delete s.firmado; if(s.liq) delete s.liq;
           if(s.solRef) pedCambios.push({ ref:s.solRef, n:{ desde:f.desde, hasta:f.hasta, dias:f.dias } });
           else s.avisar = true;
           res.cambios++;
