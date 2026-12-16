@@ -576,6 +576,7 @@ function mantEstado(x){
   if(x.estado==='aviso') return ['Recibido: el jefe lo asigna','pendiente'];
   if(x.estado==='repuesto') return ['Esperando repuesto','pendiente'];
   if(x.corriendo) return ['En reparación'+(x.tecnico?' · '+nomTitulo(x.tecnico):''),'pendiente'];
+  if(x.asigno) return ['Asignado'+(x.tecnico?' a '+nomTitulo(x.tecnico):'')+' por '+nomTitulo(x.asigno),'pendiente'];
   return ['Asignado'+(x.tecnico?' a '+nomTitulo(x.tecnico):''),'pendiente'];
 }
 function mantLugar(x){
