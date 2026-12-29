@@ -293,6 +293,7 @@
   body.capture-mode .rd-aviso{background:#fff8dc; border-color:#e5d38a; color:#1a1a2e;}
   body.capture-mode .rd-subt{color:#1a1a2e;}
   body.capture-mode .rd-details summary{display:none;}
+  body.capture-mode .rd-cero{display:none;}
   @media print{
     .rd-dia{color:#1a1a2e;}
     .rd-dia .rd-meta, .rd-card .l, .rd-card .s, .rd-tabla tr.rd-n .rd-x{color:#666 !important;}
@@ -305,6 +306,7 @@
     .rd-subt{color:#1a1a2e;}
     .rd-details summary, #btnToggleFinde{display:none !important;}
     .rd-tabla tr{page-break-inside:avoid;}
+    .rd-cero{display:none !important;}
   }
   /* modo captura: se usa temporalmente para generar el PDF/JPG con html2canvas,
      imitando las mismas reglas que el modo impresión. Fondo claro tipo documento,
@@ -3643,8 +3645,9 @@ function renderReporteDia(rosterList){
   for(const g of RD_GRUPOS){
     const lista = grupos[g.k];
     if(g.k==='SR' && !lista.length) continue;
-    html += `<tr class="rd-g"><td><span class="rd-dot" style="background:${g.c}"></span>${g.t}</td><td class="num">${lista.length}</td></tr>`;
-    if(!lista.length){ html += `<tr class="rd-vacio"><td colspan="2">Nadie</td></tr>`; continue; }
+    const cero = lista.length ? '' : ' rd-cero';
+    html += `<tr class="rd-g${cero}"><td><span class="rd-dot" style="background:${g.c}"></span>${g.t}</td><td class="num">${lista.length}</td></tr>`;
+    if(!lista.length){ html += `<tr class="rd-vacio rd-cero"><td colspan="2">Nadie</td></tr>`; continue; }
     lista.sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
     for(const p of lista){
       html += `<tr class="rd-n"><td colspan="2">${escHtml(p.nombre)} <span class="rd-x">Leg. ${escHtml(p.legajo)}${p.sector?' · '+escHtml(p.sector):''}${p.extra?' · '+escHtml(p.extra):''}</span></td></tr>`;
