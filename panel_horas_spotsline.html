@@ -255,6 +255,57 @@
   #monthlyAccum table{margin-top:2px;}
   #monthlyAccum{background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:4px 16px 12px; margin-top:18px;}
 
+
+  /* ===== Reporte diario ===== */
+  #reporteDia{margin-bottom:18px;}
+  .rd-dia{font-size:15px; font-weight:650; margin:2px 0 12px;}
+  .rd-dia .rd-meta{font-family:var(--mono); font-size:11.5px; color:var(--muted); font-weight:400; margin-left:8px;}
+  .rd-aviso{background:var(--panel-2); border:1px solid var(--line); border-left:3px solid var(--amber); padding:8px 12px; border-radius:6px; margin-bottom:12px; font-size:12.5px;}
+  .rd-cards{display:flex; gap:12px; flex-wrap:wrap; margin-bottom:14px;}
+  .rd-card{background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px 18px; min-width:150px;}
+  .rd-card .l{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em;}
+  .rd-card .v{font-size:30px; font-weight:750; margin-top:2px;}
+  .rd-card .s{font-size:11.5px; color:var(--muted);}
+  .rd-card.good .v{color:var(--good);} .rd-card.bad .v{color:var(--danger);}
+  .rd-tabla{width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--line); border-radius:8px; overflow:hidden;}
+  .rd-tabla td{padding:6px 12px; border-bottom:1px solid var(--line); font-size:13px; vertical-align:top;}
+  .rd-tabla tr.rd-g td{background:var(--panel-2); font-weight:700;}
+  .rd-tabla tr.rd-g td.num, .rd-tabla tr.rd-tot td.num{text-align:right; width:70px; font-size:15px;}
+  .rd-tabla tr.rd-g .rd-dot{display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:8px;}
+  .rd-tabla tr.rd-n td{padding-left:34px;}
+  .rd-tabla tr.rd-n .rd-x{color:var(--muted); font-size:11.5px; margin-left:6px;}
+  .rd-tabla tr.rd-tot td{font-weight:750; border-top:2px solid var(--line); background:var(--panel-2);}
+  .rd-tabla tr.rd-vacio td{color:var(--muted); font-style:italic; padding-left:34px;}
+  .rd-ind{display:flex; gap:10px; flex-wrap:wrap; margin-top:14px;}
+  .rd-ind .kpi{cursor:default; padding:10px 14px; min-width:140px;}
+  .rd-ind .kpi .value{font-size:20px;}
+  .rd-subt{font-size:13.5px; margin:16px 2px 8px;}
+  .rd-details{margin-top:16px;}
+  .rd-details summary{cursor:pointer; font-weight:650; padding:8px 2px;}
+  body.capture-mode .rd-dia{color:#1a1a2e;}
+  body.capture-mode .rd-dia .rd-meta, body.capture-mode .rd-card .l, body.capture-mode .rd-card .s, body.capture-mode .rd-tabla tr.rd-n .rd-x{color:#666;}
+  body.capture-mode .rd-card, body.capture-mode .rd-tabla, body.capture-mode .rd-ind .kpi{background:#fff; border-color:#d8dbe0;}
+  body.capture-mode .rd-card .v, body.capture-mode .rd-tabla td, body.capture-mode .rd-ind .kpi .value{color:#1a1a2e;}
+  body.capture-mode .rd-card.good .v{color:#1e8449;} body.capture-mode .rd-card.bad .v{color:#c0392b;}
+  body.capture-mode .rd-tabla td{border-color:#eceef1;}
+  body.capture-mode .rd-tabla tr.rd-g td, body.capture-mode .rd-tabla tr.rd-tot td{background:#f3f4f6;}
+  body.capture-mode .rd-ind .kpi .label{color:#666;}
+  body.capture-mode .rd-aviso{background:#fff8dc; border-color:#e5d38a; color:#1a1a2e;}
+  body.capture-mode .rd-subt{color:#1a1a2e;}
+  body.capture-mode .rd-details summary{display:none;}
+  @media print{
+    .rd-dia{color:#1a1a2e;}
+    .rd-dia .rd-meta, .rd-card .l, .rd-card .s, .rd-tabla tr.rd-n .rd-x{color:#666 !important;}
+    .rd-card, .rd-tabla, .rd-ind .kpi{background:#fff !important; border-color:#d8dbe0 !important;}
+    .rd-card .v, .rd-tabla td, .rd-ind .kpi .value{color:#1a1a2e !important;}
+    .rd-card.good .v{color:#1e8449 !important;} .rd-card.bad .v{color:#c0392b !important;}
+    .rd-tabla td{border-color:#eceef1 !important;}
+    .rd-tabla tr.rd-g td, .rd-tabla tr.rd-tot td{background:#f3f4f6 !important;}
+    .rd-ind .kpi .label{color:#666 !important;}
+    .rd-subt{color:#1a1a2e;}
+    .rd-details summary, #btnToggleFinde{display:none !important;}
+    .rd-tabla tr{page-break-inside:avoid;}
+  }
   /* modo captura: se usa temporalmente para generar el PDF/JPG con html2canvas,
      imitando las mismas reglas que el modo impresión. Fondo claro tipo documento,
      no el tema oscuro de la app. */
@@ -911,7 +962,7 @@
 
 <nav class="tabs">
   <div class="tabs-left">
-    <button class="tab-btn active" data-tab="detalle">Grilla diaria</button>
+    <button class="tab-btn active" data-tab="detalle">Reporte diario</button>
     <button class="tab-btn" data-tab="indicadores">Indicadores</button>
     <button class="tab-btn" data-tab="ausentismo">Ausentismo</button>
     <button class="tab-btn" data-tab="liquidacion">Liquidación</button>
@@ -967,26 +1018,35 @@
   <section id="tab-detalle" class="tabpanel">
     <div id="printFlexHead">
       <div class="print-header" style="display:none">
-        <h2 style="margin:0 0 4px">Reporte de Ausentismo — SPOTSLINE SRL</h2>
+        <h2 style="margin:0 0 4px">Reporte diario de ausentismo — SPOTSLINE SRL</h2>
         <div class="meta" id="printPeriodLabel" style="font-family:var(--mono); font-size:12px; color:var(--muted)"></div>
       </div>
       <div class="stats-row" id="grillaStats"></div>
     </div>
     <div class="panel-head">
       <div>
-        <h2>Grilla diaria</h2>
-        <div class="note">P = presente, A = ausencia, L = licencia enfermedad, V = vacaciones, AG = actividad gremial, RA = retiro anticipado, LT = llegada tarde.</div>
+        <h2>Reporte diario</h2>
+        <div class="note">Presentes en total; llegadas tarde y ausencias abiertas por motivo, con nombre. Abajo, los indicadores.</div>
       </div>
       <div class="actions">
-        <button class="btn secondary" id="btnToggleFinde">Mostrar fines de semana</button>
+        <div class="field" style="margin-bottom:0; min-width:150px;">
+          <label>Día</label>
+          <select id="selReporteDia"></select>
+        </div>
         <button class="btn secondary" id="btnDescargarPDF">Descargar PDF</button>
         <button class="btn secondary" id="btnDescargarJPG">Descargar JPG</button>
         <button class="btn secondary" id="btnDescargarGrilla">Imprimir</button>
       </div>
     </div>
 
-    <div class="table-wrap" id="tblGrillaWrap"><table id="tblGrilla"></table></div>
-    <div class="table-wrap" id="resumenDiarioWrap" style="margin-top:16px; max-height:none;"><div id="resumenDiario"></div></div>
+    <div id="reporteDia"></div>
+    <h3 class="rd-subt">Resumen por día del período</h3>
+    <div class="table-wrap" id="resumenDiarioWrap" style="max-height:none;"><div id="resumenDiario"></div></div>
+    <details id="grillaDetails" class="rd-details">
+      <summary>Ver grilla de la quincena <span style="color:var(--muted); font-size:11.5px">(P presente · A ausencia · L licencia · V vacaciones · AG gremial · RA retiro anticipado · LT llegada tarde)</span></summary>
+      <div style="margin:10px 0 8px"><button class="btn secondary" id="btnToggleFinde">Mostrar fines de semana</button></div>
+      <div class="table-wrap" id="tblGrillaWrap"><table id="tblGrilla"></table></div>
+    </details>
   </section>
 
   <section id="tab-indicadores" class="tabpanel" style="display:none">
@@ -2814,7 +2874,7 @@ async function descargarJPG(){
   try{
     const canvas = await capturarGrillaCanvas();
     const link = document.createElement('a');
-    link.download = 'Ausentismo_Grilla.jpg';
+    link.download = 'Reporte_diario_' + String(reporteDiaSel||'').replace(/\//g,'-') + '.jpg';
     link.href = canvas.toDataURL('image/jpeg', 0.95);
     link.click();
   }catch(err){
@@ -2831,13 +2891,13 @@ async function descargarPDF(){
   try{
     const canvas = await capturarGrillaCanvas();
     const { jsPDF } = window.jspdf;
-    const pdf = new jsPDF({ orientation:'landscape', unit:'mm', format:'a4' });
+    const pdf = new jsPDF({ orientation: (canvas.height>canvas.width ? 'portrait' : 'landscape'), unit:'mm', format:'a4' });
     const pageW = pdf.internal.pageSize.getWidth();
     const pageH = pdf.internal.pageSize.getHeight();
     const ratio = Math.min(pageW/(canvas.width/2), pageH/(canvas.height/2));
     const w = (canvas.width/2)*ratio, h = (canvas.height/2)*ratio;
     pdf.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', (pageW-w)/2, (pageH-h)/2, w, h);
-    pdf.save('Ausentismo_Grilla.pdf');
+    pdf.save('Reporte_diario_' + String(reporteDiaSel||'').replace(/\//g,'-') + '.pdf');
   }catch(err){
     console.error('Error generando PDF', err);
     alert('No se pudo generar el PDF: ' + err.message);
@@ -3475,6 +3535,141 @@ function renderResumenDiario(rosterList, fechas){
   document.getElementById('resumenDiario').innerHTML = html;
 }
 
+
+// ====== Reporte diario (solapa "Reporte diario") ======
+let reporteDiaSel = null;
+let _rdRoster = [];
+const RD_GRUPOS = [
+  {k:'LT',  t:'Llegadas tarde',            c:'#f5c400'},
+  {k:'V',   t:'Vacaciones',                c:'#6a9955'},
+  {k:'L',   t:'Licencias',                 c:'#4d8a94'},
+  {k:'AA',  t:'Ausentes con aviso',        c:'#d1495b'},
+  {k:'AI',  t:'Ausentes sin aviso',        c:'#d1495b'},
+  {k:'AG',  t:'Actividad gremial',         c:'#8e6bd1'},
+  {k:'RA',  t:'Retiros anticipados',       c:'#e0902a'},
+  {k:'SR',  t:'Sin registro ese día',      c:'#8b93a1'},
+];
+const RD_DIAS = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+
+function rdMotivo(obs){
+  // texto corto del motivo (sin las marcaciones de horario)
+  let t = String(obs||'').replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g,'').replace(/[\s\-–,;|]+$/,'').replace(/\s{2,}/g,' ').trim();
+  return t.length>70 ? t.slice(0,70)+'…' : t;
+}
+
+function rdFechasDisponibles(){
+  let fechas = [...new Set(DATASET.flatMap(e=>e.dias.map(d=>d.date)))]
+    .sort((a,b)=>parseDateDMY(a)-parseDateDMY(b));
+  if(periodDesde || periodHasta) fechas = fechas.filter(f=>dateInRange(f, periodDesde, periodHasta));
+  return fechas;
+}
+
+function rdDiaConActividad(f){
+  // al menos una persona presente o con tardanza ese día
+  for(const emp of DATASET){
+    const d = emp.dias.find(x=>x.date===f);
+    if(!d) continue;
+    const c = classifyAusentismoCode(d, emp.sector);
+    if(c==='P' || c==='LT' || c==='RA') return true;
+  }
+  return false;
+}
+
+function rdLlenarSelector(){
+  const sel = document.getElementById('selReporteDia');
+  if(!sel) return null;
+  const fechas = rdFechasDisponibles();
+  if(!fechas.length){ sel.innerHTML=''; return null; }
+  if(!reporteDiaSel || !fechas.includes(reporteDiaSel)){
+    const conAct = fechas.filter(rdDiaConActividad);
+    reporteDiaSel = (conAct.length ? conAct : fechas)[ (conAct.length ? conAct : fechas).length-1 ];
+  }
+  sel.innerHTML = fechas.slice().reverse().map(f=>{
+    const g = parseDateDMY(f).getDay();
+    return `<option value="${f}" ${f===reporteDiaSel?'selected':''}>${RD_DIAS[g].slice(0,3)} ${f}</option>`;
+  }).join('');
+  return reporteDiaSel;
+}
+
+function renderReporteDia(rosterList){
+  if(rosterList) _rdRoster = rosterList;
+  rosterList = _rdRoster || [];
+  const cont = document.getElementById('reporteDia');
+  if(!cont) return;
+  const f = rdLlenarSelector();
+  if(!f){ cont.innerHTML = '<div class="note" style="padding:14px 2px">No hay días cargados en el período elegido.</div>'; return; }
+
+  const grupos = {}; RD_GRUPOS.forEach(g=>grupos[g.k]=[]);
+  let presentes = 0, feriados = 0, considerados = 0;
+  for(const [legajo, nombre] of rosterList){
+    const emp = matchEmployee(nombre, DATASET);
+    const d = emp ? emp.dias.find(x=>x.date===f) : null;
+    if(!d){ grupos.SR.push({legajo, nombre, sector: emp ? sectorParaMostrar(emp, nombre) : '', extra:''}); considerados++; continue; }
+    const code = classifyAusentismoCode(d, emp.sector);
+    if(code==='F'){ feriados++; continue; }
+    considerados++;
+    const item = {legajo, nombre, sector: sectorParaMostrar(emp, nombre), extra:''};
+    if(code==='P'){ presentes++; continue; }
+    if(code==='LT'){ presentes++; item.extra = `${String(d.tarde||'').slice(0,5)} tarde`; grupos.LT.push(item); continue; }
+    if(code==='RA'){ presentes++; item.extra = d.salida_anticipada && toMin(d.salida_anticipada)>0 ? `salió ${String(d.salida_anticipada).slice(0,5)} antes` : ''; grupos.RA.push(item);
+      if(toMin(d.tarde)>0) grupos.LT.push({...item, extra:`${String(d.tarde).slice(0,5)} tarde`});
+      continue; }
+    if(code==='V'){ grupos.V.push(item); continue; }
+    if(code==='L'){ item.extra = rdMotivo(d.obs); grupos.L.push(item); continue; }
+    if(code==='AG' || code==='AGI'){ if(code==='AGI') item.extra='inferido por fichada'; grupos.AG.push(item); continue; }
+    if(code==='A'){
+      const cat = classifyDia(d.obs, emp.sector);
+      item.extra = rdMotivo(d.obs);
+      (cat==='AUSENCIA_AVISO' ? grupos.AA : grupos.AI).push(item); continue;
+    }
+    presentes++;
+  }
+  const ausentes = grupos.V.length + grupos.L.length + grupos.AA.length + grupos.AI.length + grupos.AG.length + grupos.SR.length;
+  const pct = n => considerados>0 ? (n/considerados*100) : 0;
+  const fechaObj = parseDateDMY(f);
+
+  let html = `<div class="rd-dia">${RD_DIAS[fechaObj.getDay()].replace(/^./,c=>c.toUpperCase())} ${f}<span class="rd-meta">Personal considerado: ${considerados}</span></div>`;
+  if(feriados>0 && considerados===0){
+    html += `<div class="rd-aviso">Este día figura como <b>feriado</b> para todo el personal del filtro.</div>`;
+  } else if(feriados>0){
+    html += `<div class="rd-aviso">${feriados} persona(s) con feriado ese día no se cuentan.</div>`;
+  }
+  html += `<div class="rd-cards">
+    <div class="rd-card good"><div class="l">Presentes</div><div class="v">${presentes}</div><div class="s">${grupos.LT.length ? `incluye ${grupos.LT.length} llegada(s) tarde` : 'sin llegadas tarde'}</div></div>
+    <div class="rd-card ${ausentes?'bad':''}"><div class="l">Ausentes</div><div class="v">${ausentes}</div><div class="s">vacaciones, licencias y ausencias</div></div>
+  </div>`;
+
+  html += '<table class="rd-tabla"><tbody>';
+  for(const g of RD_GRUPOS){
+    const lista = grupos[g.k];
+    if(g.k==='SR' && !lista.length) continue;
+    html += `<tr class="rd-g"><td><span class="rd-dot" style="background:${g.c}"></span>${g.t}</td><td class="num">${lista.length}</td></tr>`;
+    if(!lista.length){ html += `<tr class="rd-vacio"><td colspan="2">Nadie</td></tr>`; continue; }
+    lista.sort((a,b)=>a.nombre.localeCompare(b.nombre,'es'));
+    for(const p of lista){
+      html += `<tr class="rd-n"><td colspan="2">${escHtml(p.nombre)} <span class="rd-x">Leg. ${escHtml(p.legajo)}${p.sector?' · '+escHtml(p.sector):''}${p.extra?' · '+escHtml(p.extra):''}</span></td></tr>`;
+    }
+  }
+  html += `<tr class="rd-tot"><td>Total ausentes</td><td class="num">${ausentes}</td></tr>`;
+  html += '</tbody></table>';
+
+  const ausAL = grupos.L.length + grupos.AA.length + grupos.AI.length;
+  const incid = ausAL + grupos.AG.length + grupos.RA.length + grupos.LT.length;
+  const inds = [
+    {l:'% Presentismo', v:pct(presentes).toFixed(1)+'%'},
+    {l:'% Ausentismo (ausencias + licencias)', v:pct(ausAL).toFixed(1)+'%', bad: pct(ausAL)>5},
+    {l:'Incidencias que cuentan', v:incid},
+    {l:'% Incidencias', v:pct(incid).toFixed(1)+'%', bad: pct(incid)>5},
+    {l:'% Llegadas tarde', v:pct(grupos.LT.length).toFixed(1)+'%'},
+    {l:'% Vacaciones', v:pct(grupos.V.length).toFixed(1)+'%'},
+  ];
+  html += '<div class="rd-ind">' + inds.map(i=>`<div class="kpi ${i.bad?'danger':''}"><div class="label">${i.l}</div><div class="value">${i.v}</div></div>`).join('') + '</div>';
+  cont.innerHTML = html;
+
+  const lbl = document.getElementById('printPeriodLabel');
+  if(lbl) lbl.textContent = `Día: ${RD_DIAS[fechaObj.getDay()]} ${f} · Generado ${new Date().toLocaleDateString('es-AR')}`;
+}
+
 let mostrarFinesDeSemana = false;
 function renderGrilla(){
   const rosterList = getFilteredRoster();
@@ -3482,10 +3677,11 @@ function renderGrilla(){
     document.getElementById('grillaStats').innerHTML = '';
     document.getElementById('tblGrilla').innerHTML = '<tr><td style="padding:20px; color:var(--muted)">Todavía no hay personal mensual cargado.</td></tr>';
     document.getElementById('resumenDiario').innerHTML = '';
+    const rdc = document.getElementById('reporteDia'); if(rdc) rdc.innerHTML = '';
     return;
   }
   const ref = DATASET.find(e=>e.dias.length>=8);
-  if(!ref){ document.getElementById('tblGrilla').innerHTML=''; return; }
+  if(!ref){ document.getElementById('tblGrilla').innerHTML=''; try{ renderReporteDia(rosterList); }catch(e){ console.error('renderReporteDia', e); } return; }
   let fechas = [...new Set(DATASET.flatMap(e=>e.dias.map(d=>d.date)))].sort((a,b)=>parseDateDMY(a)-parseDateDMY(b));
   if(periodDesde || periodHasta){
     fechas = fechas.filter(f=>dateInRange(f, periodDesde, periodHasta));
@@ -3524,6 +3720,7 @@ function renderGrilla(){
   const desdeTxt = periodDesde ? periodDesde.toLocaleDateString('es-AR') : (fechas[0]||'');
   const hastaTxt = periodHasta ? periodHasta.toLocaleDateString('es-AR') : (fechas[fechas.length-1]||'');
   document.getElementById('printPeriodLabel').textContent = `Período: ${desdeTxt} – ${hastaTxt} · Generado ${new Date().toLocaleDateString('es-AR')}`;
+  try{ renderReporteDia(rosterList); }catch(e){ console.error('renderReporteDia', e); }
 }
 
 function renderIndicadoresTab(){
@@ -4366,7 +4563,7 @@ function clickOrden(e){
 // viven en Supabase con la clave pública del panel, así que NO es seguridad "dura":
 // para eso hace falta Supabase Auth + reglas RLS (ver aviso en la pestaña Usuarios).
 const TABS_DEF = [
-  {id:'detalle',     label:'Grilla diaria'},
+  {id:'detalle',     label:'Reporte diario'},
   {id:'indicadores', label:'Indicadores'},
   {id:'ausentismo',  label:'Ausentismo'},
   {id:'liquidacion', label:'Liquidación'},
@@ -11538,6 +11735,7 @@ async function init(){
     window.print();
   });
   document.getElementById('btnDescargarPDF').addEventListener('click', descargarPDF);
+  document.getElementById('selReporteDia').addEventListener('change', (ev)=>{ reporteDiaSel = ev.target.value; renderReporteDia(); });
   document.getElementById('btnDescargarJPG').addEventListener('click', descargarJPG);
 
   document.querySelectorAll('.mode-btn').forEach(btn=>{
