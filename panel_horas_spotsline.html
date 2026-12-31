@@ -944,6 +944,73 @@
   body.sin-portal .solo-portal{display:none !important;}
   body[data-tab="portal"] #kpiRow, body[data-tab="portal"] .shared-filters, body[data-tab="portal"] main > .assumptions,
   body[data-tab="prestamos"] #kpiRow, body[data-tab="prestamos"] .shared-filters, body[data-tab="prestamos"] main > .assumptions{display:none !important;}
+
+  /* RD-ESTILO-DOC: reporte diario impreso con el estilo del mail de vacaciones */
+  body.capture-mode #tab-detalle{font-family:'Segoe UI',Roboto,Arial,sans-serif !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode #printFlexHead{background:#2a2f38 !important; border-bottom:4px solid #f5c400 !important; border-radius:6px 6px 0 0 !important; padding:16px 20px !important; margin-bottom:16px !important; align-items:center !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode #tab-detalle .print-header h2{color:#fff !important; font-size:19px !important; font-family:'Segoe UI',Roboto,Arial,sans-serif !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode #tab-detalle .print-header .meta{color:#c9ced6 !important; font-family:'Segoe UI',Roboto,Arial,sans-serif !important; font-size:12px !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode #grillaStats .kpi{background:transparent !important; border:1px solid #4a515c !important; border-radius:6px !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode #grillaStats .kpi .label{color:#c9ced6 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode #grillaStats .kpi .value{color:#fff !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode .rd-dia{color:#1a1a2e !important; font-size:16px !important; margin:4px 0 12px !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode .rd-dia .rd-meta{color:#666 !important; font-family:'Segoe UI',Roboto,Arial,sans-serif !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode .rd-card{background:#fff !important; border:1px solid #e3e5e8 !important; border-radius:6px !important; border-left:5px solid #6a9955 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode .rd-card.bad{border-left-color:#d1495b !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode .rd-card .l{color:#666 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode .rd-card .s{color:#666 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode .rd-card.good .v{color:#1e8449 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode .rd-card.bad .v{color:#c0392b !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode .rd-tabla{background:#fff !important; border:1px solid #e3e5e8 !important; border-radius:6px !important; border-collapse:separate !important; border-spacing:0 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode .rd-tabla tr.rd-g td{background:#2a2f38 !important; color:#fff !important; text-transform:uppercase !important; font-size:12px !important; letter-spacing:.05em !important; border-bottom:0 !important; padding:7px 12px !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode .rd-tabla tr.rd-g td:first-child{border-left:5px solid #f5c400 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode .rd-tabla tr.rd-g td.num{color:#f5c400 !important; font-size:15px !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode .rd-tabla tr.rd-n td{color:#1a1a2e !important; font-weight:650 !important; border-bottom:1px solid #eceef1 !important; background:#fff !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode .rd-tabla tr.rd-n .rd-x{color:#777 !important; font-weight:400 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode .rd-tabla tr.rd-tot td{background:#fffbe6 !important; color:#1a1a2e !important; border-top:2px solid #f5c400 !important; font-size:14px !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode .rd-tabla tr.rd-tot td.num{color:#1a1a2e !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode .rd-ind .kpi{background:#fff !important; border:1px solid #e3e5e8 !important; border-top:3px solid #f5c400 !important; border-radius:6px !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode .rd-ind .kpi.danger{border-top-color:#d1495b !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode .rd-ind .kpi .label{color:#666 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode .rd-ind .kpi .value{color:#1a1a2e !important; font-family:'Segoe UI',Roboto,Arial,sans-serif !important; font-weight:700 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode .rd-subt{color:#1a1a2e !important; border-left:4px solid #f5c400 !important; padding-left:8px !important; margin-top:20px !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode #resumenDiarioWrap{border:1px solid #e3e5e8 !important; border-radius:6px !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode #resumenDiario thead th{border-bottom:2px solid #f5c400 !important; color:#555 !important; background:#fff !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode #resumenDiario td{font-family:'Segoe UI',Roboto,Arial,sans-serif !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  body.capture-mode #tab-detalle{padding:22px !important;}
+  @media print{
+    #tab-detalle{font-family:'Segoe UI',Roboto,Arial,sans-serif !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    #printFlexHead{background:#2a2f38 !important; border-bottom:4px solid #f5c400 !important; border-radius:6px 6px 0 0 !important; padding:16px 20px !important; margin-bottom:16px !important; align-items:center !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    #tab-detalle .print-header h2{color:#fff !important; font-size:19px !important; font-family:'Segoe UI',Roboto,Arial,sans-serif !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    #tab-detalle .print-header .meta{color:#c9ced6 !important; font-family:'Segoe UI',Roboto,Arial,sans-serif !important; font-size:12px !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    #grillaStats .kpi{background:transparent !important; border:1px solid #4a515c !important; border-radius:6px !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    #grillaStats .kpi .label{color:#c9ced6 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    #grillaStats .kpi .value{color:#fff !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    .rd-dia{color:#1a1a2e !important; font-size:16px !important; margin:4px 0 12px !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    .rd-dia .rd-meta{color:#666 !important; font-family:'Segoe UI',Roboto,Arial,sans-serif !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    .rd-card{background:#fff !important; border:1px solid #e3e5e8 !important; border-radius:6px !important; border-left:5px solid #6a9955 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    .rd-card.bad{border-left-color:#d1495b !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    .rd-card .l{color:#666 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    .rd-card .s{color:#666 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    .rd-card.good .v{color:#1e8449 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    .rd-card.bad .v{color:#c0392b !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    .rd-tabla{background:#fff !important; border:1px solid #e3e5e8 !important; border-radius:6px !important; border-collapse:separate !important; border-spacing:0 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    .rd-tabla tr.rd-g td{background:#2a2f38 !important; color:#fff !important; text-transform:uppercase !important; font-size:12px !important; letter-spacing:.05em !important; border-bottom:0 !important; padding:7px 12px !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    .rd-tabla tr.rd-g td:first-child{border-left:5px solid #f5c400 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    .rd-tabla tr.rd-g td.num{color:#f5c400 !important; font-size:15px !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    .rd-tabla tr.rd-n td{color:#1a1a2e !important; font-weight:650 !important; border-bottom:1px solid #eceef1 !important; background:#fff !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    .rd-tabla tr.rd-n .rd-x{color:#777 !important; font-weight:400 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    .rd-tabla tr.rd-tot td{background:#fffbe6 !important; color:#1a1a2e !important; border-top:2px solid #f5c400 !important; font-size:14px !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    .rd-tabla tr.rd-tot td.num{color:#1a1a2e !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    .rd-ind .kpi{background:#fff !important; border:1px solid #e3e5e8 !important; border-top:3px solid #f5c400 !important; border-radius:6px !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    .rd-ind .kpi.danger{border-top-color:#d1495b !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    .rd-ind .kpi .label{color:#666 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    .rd-ind .kpi .value{color:#1a1a2e !important; font-family:'Segoe UI',Roboto,Arial,sans-serif !important; font-weight:700 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    .rd-subt{color:#1a1a2e !important; border-left:4px solid #f5c400 !important; padding-left:8px !important; margin-top:20px !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    #resumenDiarioWrap{border:1px solid #e3e5e8 !important; border-radius:6px !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    #resumenDiario thead th{border-bottom:2px solid #f5c400 !important; color:#555 !important; background:#fff !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+    #resumenDiario td{font-family:'Segoe UI',Roboto,Arial,sans-serif !important; -webkit-print-color-adjust:exact; print-color-adjust:exact;}
+  }
 </style>
 </head>
 <body class="auth-pending">
@@ -1016,6 +1083,7 @@
 
   <div class="usr-aviso" id="avisoJefe" style="display:none; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:10px 0; border-color:var(--danger);"></div>
   <div class="usr-aviso" id="avisoNov" style="display:none; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:10px 0; border-color:var(--danger);"></div>
+  <div class="usr-aviso" id="avisoEPP" style="display:none; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:10px 0;"></div>
   <div class="usr-aviso" id="avisoLiq" style="display:none; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin:10px 0; border-color:var(--danger);"></div>
   <section id="tab-detalle" class="tabpanel">
     <div id="printFlexHead">
@@ -1416,6 +1484,7 @@
         <div class="field" style="margin-bottom:0; min-width:180px;"><label>Campaña</label><select id="ropaCamp"></select></div>
         <button class="btn secondary" id="btnRopaCampanias">Campañas</button>
         <button class="btn secondary" id="btnRopaPrendas">Prendas y EPP</button>
+        <button class="btn secondary" id="btnRopaEPPApp" title="Guantes pedidos por Mi Spotsline: entregar e imprimir la constancia con la firma del empleado">🧤 Guantes (app)</button>
         <button class="btn secondary" id="btnRopaImportar">⭱ Importar talles (Excel)</button>
         <button class="btn secondary" id="btnRopaPlantillaTalles" title="Planilla con los talles actuales en formato lista (Legajo · Nombre y apellido · Tipo de ropa · Talle), lista para completar e importar">Descargar planilla de talles</button>
         <input type="file" id="ropaFile" accept=".xlsx" style="display:none">
@@ -6145,7 +6214,123 @@ function pintarListaNov(){
   box.querySelectorAll('[data-novvisto]').forEach(b=>b.onclick = ()=>marcar([b.dataset.novvisto]));
   const t = document.getElementById('novTodas'); if(t) t.onclick = ()=>marcar(r.items.filter(x=>x.nuevo).map(x=>x.id));
 }
+// ====== GUANTES PEDIDOS POR MI SPOTSLINE (EPP) ======
+// Lo ven: administradores / quien tiene el Portal RRHH (todos) y cada jefe (o encargado) los de su gente.
+const EPPP = { r:null, ver:'pend', abierto:null, timer:null };
+const EPPP_EST = { pendiente:'Pedido', entregado:'Falta que confirme', recibido:'Recibido ✔', cancelado:'Cancelado' };
+async function revisarEPP(){
+  try{ EPPP.r = await novRpc('rrhh_epp_listar', { p_dias:400 }); }catch(e){ EPPP.r = null; }
+  pintarAvisoEPP();
+  if(document.getElementById('overlayRH').classList.contains('open') && document.getElementById('eppLista')) pintarListaEPP();
+}
+function pintarAvisoEPP(){
+  const el = document.getElementById('avisoEPP'); if(!el) return;
+  const items = (EPPP.r && EPPP.r.items) || [], pend = items.filter(x=>x.estado==='pendiente');
+  if(!pend.length){ el.style.display = 'none'; el.innerHTML = ''; return; }
+  const nombres = [...new Set(pend.map(x=>orgCorto(x.nombre||'')))];
+  el.innerHTML = `<span>🧤 <b>${pend.length} pedido${pend.length===1?'':'s'} de guantes para entregar</b> — ${escHtml(nombres.slice(0,6).join(', '))}${nombres.length>6?'…':''}</span><button class="btn small" id="avisoEPPVer">Ver</button>`;
+  el.style.display = 'flex';
+  document.getElementById('avisoEPPVer').onclick = abrirEPP;
+}
+function abrirEPP(){
+  rhModal('🧤 Guantes pedidos por Mi Spotsline', '<div id="eppLista"><div class="empty-hint" style="padding:16px">Cargando…</div></div>');
+  pintarListaEPP(); revisarEPP();
+}
+const eppF = f => f ? new Date(f).toLocaleString('es-AR', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }) : '';
+function pintarListaEPP(){
+  const box = document.getElementById('eppLista'); if(!box) return;
+  const r = EPPP.r;
+  if(!r){ box.innerHTML = '<div class="empty-hint" style="padding:16px">No se pudieron leer los pedidos (¿se corrió el SQL de guantes en Supabase?).</div>'; return; }
+  const filtros = { pend:x=>x.estado==='pendiente', conf:x=>x.estado==='entregado', rec:x=>x.estado==='recibido', todos:()=>true };
+  const L = r.items.filter(filtros[EPPP.ver]);
+  const cuenta = k => r.items.filter(filtros[k]).length;
+  box.innerHTML = `<div class="seg-mini" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px">
+      ${[['pend','Para entregar'],['conf','Falta que confirme'],['rec','Recibidos'],['todos','Todos']].map(([k,t])=>`<button class="btn ${EPPP.ver===k?'':'secondary'} small" data-ever="${k}">${t} (${cuenta(k)})</button>`).join('')}
+      ${r.admin ? '<button class="btn secondary small" id="eppTipos" style="margin-left:auto">Tipos de guante</button>' : ''}</div>
+    ${L.length ? L.map(x=>{ const e = x.entrega||{}; return `<div class="ped-item" style="border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:8px">
+      <div style="display:flex; justify-content:space-between; gap:8px"><b>${escHtml(x.nombre||'')}</b><span class="tag" style="background:var(--panel-2)">${escHtml(EPPP_EST[x.estado]||x.estado)}</span></div>
+      <div class="muted" style="font-size:12px">N.º ${escHtml(x.num)} · Leg. ${escHtml(x.legajo||'')} · ${escHtml(x.sector||'')} · pidió el ${eppF(x.creado)}</div>
+      <div style="margin-top:4px">Guantes <b>${escHtml(x.tipo)}</b> · motivo: ${escHtml(x.motivo)}${x.obs?` · “${escHtml(x.obs)}”`:''}</div>
+      ${x.entrega ? `<div class="muted" style="font-size:12px; margin-top:3px">Entregó ${escHtml(e.por||'')} (${e.origen==='panel'?'panel':'Mi Spotsline'}) el ${eppF(e.fecha)} · ${escHtml(e.cantidad||1)} par(es) · ${e.devolvio?'<b>devolvió los viejos</b>':'<b>no devolvió los viejos</b>'}${e.nota?` · ${escHtml(e.nota)}`:''}</div>` : ''}
+      ${x.recepcion ? `<div class="muted" style="font-size:12px">Confirmó el ${eppF(x.recepcion.fecha)} con PIN y firma.</div>` : ''}
+      <div style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap">
+        ${x.estado==='pendiente' ? (EPPP.abierto===x.id ? eppFormPanel(x) : `<button class="btn small" data-eent="${escHtml(x.id)}">Entregar</button>`) : ''}
+        ${x.estado==='recibido' ? `<button class="btn secondary small" data-econs="${escHtml(x.id)}">🖨 Constancia</button>` : ''}
+      </div></div>`; }).join('')
+      : `<div class="empty-hint" style="padding:16px">${EPPP.ver==='pend' ? 'No hay guantes para entregar. 👍' : 'No hay pedidos en esta lista.'}</div>`}
+    <div class="muted" style="font-size:11.5px; margin-top:6px">El empleado confirma la recepción en Mi Spotsline con su PIN; la constancia sale con su firma registrada.</div>`;
+  box.querySelectorAll('[data-ever]').forEach(b=>b.onclick = ()=>{ EPPP.ver = b.dataset.ever; EPPP.abierto = null; pintarListaEPP(); });
+  box.querySelectorAll('[data-eent]').forEach(b=>b.onclick = ()=>{ EPPP.abierto = b.dataset.eent; pintarListaEPP(); });
+  box.querySelectorAll('[data-econs]').forEach(b=>b.onclick = ()=>imprimirConstanciaEPP(b.dataset.econs));
+  const t = document.getElementById('eppTipos'); if(t) t.onclick = editarTiposEPP;
+  bindFormPanelEPP();
+}
+function eppFormPanel(x){
+  return `<div style="width:100%; background:var(--panel-2); border:1px solid var(--line); border-radius:8px; padding:10px">
+    <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end">
+      <div class="field" style="margin:0"><label>¿Devolvió los viejos?</label><select id="eppPDev"><option value="">Elegí…</option><option value="si">Sí</option><option value="no">No</option></select></div>
+      <div class="field" style="margin:0"><label>Pares</label><select id="eppPCant">${[1,2,3,4].map(n=>`<option>${n}</option>`).join('')}</select></div>
+      <div class="field" style="margin:0"><label>Tipo</label><select id="eppPTipo">${(EPPP.r.tipos||[]).map(t=>`<option ${t===x.tipo?'selected':''}>${escHtml(t)}</option>`).join('')}</select></div>
+      <div class="field" style="margin:0; flex:1; min-width:160px"><label>Nota</label><input id="eppPNota" maxlength="300"></div>
+    </div>
+    <div style="margin-top:8px; display:flex; gap:6px"><button class="btn small" id="eppPOk" data-id="${escHtml(x.id)}">Confirmar entrega</button><button class="btn secondary small" id="eppPNo">Cancelar</button><span id="eppPErr" style="color:var(--danger); font-size:12px; align-self:center"></span></div></div>`;
+}
+function bindFormPanelEPP(){
+  const ok = document.getElementById('eppPOk'); if(!ok) return;
+  document.getElementById('eppPNo').onclick = ()=>{ EPPP.abierto = null; pintarListaEPP(); };
+  ok.onclick = async ()=>{
+    const dev = document.getElementById('eppPDev').value;
+    if(!dev){ document.getElementById('eppPErr').textContent = 'Marcá si devolvió los guantes viejos.'; return; }
+    ok.disabled = true;
+    try{
+      const r = await novRpc('rrhh_epp_entregar', { p_id:ok.dataset.id, p_por:(ACCESO.usuario && ACCESO.usuario.nombre) || '',
+        p_datos:{ devolvio:dev==='si', cantidad:+document.getElementById('eppPCant').value, tipo:document.getElementById('eppPTipo').value, nota:document.getElementById('eppPNota').value.trim() } });
+      if(!r.ok){ document.getElementById('eppPErr').textContent = r.error==='estado' ? 'Ese pedido ya se entregó o se canceló.' : 'No se pudo guardar.'; ok.disabled = false; return; }
+      EPPP.abierto = null; await revisarEPP();
+    }catch(e){ document.getElementById('eppPErr').textContent = 'No se pudo guardar (sin permiso o sin conexión).'; ok.disabled = false; }
+  };
+}
+async function editarTiposEPP(){
+  const r = EPPP.r;
+  const tipos = prompt('Tipos de guante (separados por coma):', (r.tipos||[]).join(', ')); if(tipos===null) return;
+  const motivos = prompt('Motivos (separados por coma):', (r.motivos||[]).join(', ')); if(motivos===null) return;
+  const sep = s => s.split(',').map(x=>x.trim()).filter(Boolean);
+  try{ const x = await novRpc('rrhh_epp_cfg_guardar', { p_tipos:sep(tipos), p_motivos:sep(motivos) }); if(!x.ok) throw 0; await revisarEPP(); }
+  catch(e){ alert('No se pudo guardar.'); }
+}
+async function imprimirConstanciaEPP(id){
+  let c; try{ c = await novRpc('rrhh_epp_constancia', { p_id:id }); }catch(e){ alert('No se pudo leer la constancia.'); return; }
+  if(!c || !c.pedido){ alert('No se encontró la constancia.'); return; }
+  const x = c.pedido, e = x.entrega||{}, rc = x.recepcion||{};
+  const per = (typeof PERSONAL!=='undefined' ? PERSONAL : []).find(p=>String(p.legajo)===String(x.legajo) && (!x.empresa || !p.empresa || p.empresa===x.empresa)) || {};
+  const emp = /^SPL/i.test(x.empresa||'') ? { ...FORM_EMPRESA, razon:x.empresa } : FORM_EMPRESA;
+  const f = d => d ? new Date(d).toLocaleDateString('es-AR') : '';
+  const w = window.open('', '_blank'); if(!w){ alert('Permití las ventanas emergentes para imprimir.'); return; }
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Constancia EPP ${escHtml(x.nombre||'')}</title>
+  <style>body{font-family:Arial,sans-serif;color:#111;margin:24px;font-size:12px} h1{font-size:13px;text-align:center;margin:10px 0 14px}
+  table{width:100%;border-collapse:collapse;margin-top:8px} td,th{border:1px solid #444;padding:5px 6px;vertical-align:middle} th{background:#eee;font-size:11px}
+  .kv td{border:1px solid #999} .firma{height:60px;max-width:200px} .pie{margin-top:14px;font-size:10.5px;color:#444;line-height:1.5} @page{size:A4 landscape;margin:12mm}</style></head><body>
+  <div style="display:flex;align-items:center;gap:14px"><img src="data:image/png;base64,${LOGO_SPL_NEGRO}" style="height:52px"><h1 style="flex:1">${escHtml(FORM_TITULO)}</h1></div>
+  <table class="kv"><tr><td><b>Razón social:</b> ${escHtml(emp.razon)}</td><td><b>CUIT:</b> ${escHtml(emp.cuit)}</td><td><b>Dirección:</b> ${escHtml(emp.dir)}</td><td><b>Localidad:</b> ${escHtml(emp.loc)}</td><td><b>CP:</b> ${escHtml(emp.cp)}</td><td><b>Provincia:</b> ${escHtml(emp.prov)}</td></tr>
+  <tr><td colspan="2"><b>Nombre y apellido del trabajador:</b> ${escHtml(x.nombre||'')}</td><td><b>DNI:</b> ${escHtml(x.dni||per.dni||'')}</td><td><b>Legajo:</b> ${escHtml(x.legajo||'')}</td><td colspan="2"><b>Puesto / sector:</b> ${escHtml(x.sector||'')}</td></tr></table>
+  <table><tr><th>Producto</th><th>Tipo / modelo</th><th>Marca</th><th>Posee certificación</th><th>Cantidad</th><th>Fecha de entrega</th><th>Firma del trabajador</th></tr>
+  <tr><td>${escHtml(x.elemento||'GUANTES').toUpperCase()}</td><td>${escHtml(x.tipo||'')}</td><td></td><td></td><td style="text-align:center">${escHtml(e.cantidad||1)}</td><td>${f(e.fecha)}</td>
+  <td style="text-align:center">${c.firma ? `<img class="firma" src="${c.firma}">` : ''}</td></tr></table>
+  <div class="pie"><b>Motivo del pedido:</b> ${escHtml(x.motivo||'')} · <b>Devolvió los elementos anteriores:</b> ${e.devolvio?'SÍ':'NO'} · <b>Entregó:</b> ${escHtml(e.por||'')} (${e.origen==='panel'?'Panel RRHH':'Mi Spotsline'}) el ${eppF(e.fecha)}${e.nota?` · ${escHtml(e.nota)}`:''}<br>
+  <b>Recepción confirmada por el trabajador</b> el ${eppF(rc.fecha)} desde Mi Spotsline, validada con su PIN personal y su firma registrada el ${eppF(rc.firmaFecha)}<br>
+  Pedido N.º ${escHtml(x.num)} · Huella de la constancia (SHA-256): <span style="font-family:monospace">${escHtml(rc.huella||'')}</span></div>
+  <script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`);
+  w.document.close();
+}
+function iniciarEPP(){
+  const b = document.getElementById('btnRopaEPPApp'); if(b) b.onclick = abrirEPP;
+  revisarEPP();
+  if(!EPPP.timer) EPPP.timer = setInterval(()=>{ if(!document.hidden) revisarEPP(); }, 3*60*1000);
+  if(location.hash==='#guantes'){ setTimeout(abrirEPP, 900); try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){} }
+}
+
 function iniciarNovedades(){
+  try{ iniciarEPP(); }catch(e){ console.error('EPP', e); }
   revisarNovedades();
   if(!NOV.timer) NOV.timer = setInterval(()=>{ if(!document.hidden) revisarNovedades(); }, 3*60*1000);
   if(location.hash==='#novedades'){ setTimeout(abrirNovedades, 800); try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){} }

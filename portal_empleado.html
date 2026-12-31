@@ -244,6 +244,7 @@ async function cargarYMostrar(toast){
     await cargarSugerencias();
     await cargarMant();
     await cargarProduccion();
+    await cargarEPP();
     if(r.debe_cambiar && S.clave){ pantallaClave(true); return; }
     if(!r.empleado){ $('#app').innerHTML = `<div class="card top"><h2>Sin datos</h2><p class="muted">Todavía no hay información tuya publicada. Avisale a RRHH.</p><button class="btn sec" onclick="salir()">Salir</button></div>`; return; }
     await pushEstado();
@@ -274,7 +275,7 @@ function pie(){
 function mostrar(v, toast){
   if(v!=='escanear') pararQR();
   S.vista = v; window.scrollTo(0,0); marcaDeAgua();
-  const V = { inicio:vInicio, vacaciones:vVacaciones, pedirVac:vPedirVac, pedidos:vPedidos, datos:vDatos, pedirDatos:vPedirDatos, prestamos:vPrestamos, tramites:vTramites, sugerencias:vSugerencias, sugerir:vSugerir, mant:vMant, mantPedir:vMantPedir, produccion:vProduccion, escanear:vEscanear, clave:()=>pantallaClave(false) };
+  const V = { inicio:vInicio, vacaciones:vVacaciones, pedirVac:vPedirVac, pedidos:vPedidos, datos:vDatos, pedirDatos:vPedirDatos, prestamos:vPrestamos, tramites:vTramites, sugerencias:vSugerencias, sugerir:vSugerir, mant:vMant, mantPedir:vMantPedir, produccion:vProduccion, escanear:vEscanear, epp:vEPP, eppPedir:vEPPPedir, firma:vFirma, clave:()=>pantallaClave(false) };
   (V[v] || vInicio)();
   if(toast){ const t = document.createElement('div'); t.className = 'card'; t.style.cssText = 'border-color:var(--good);color:var(--good);font-size:14.5px'; t.textContent = toast;
     const w = $('#app'); const h = w.querySelector('.head, .back'); if(h && h.nextSibling) w.insertBefore(t, h.nextSibling); else w.prepend(t); setTimeout(()=>t.remove(), 6000); }
@@ -290,7 +291,7 @@ function vInicio(){
   $('#app').innerHTML = cabecera() +
     (S.data.debe_cambiar ? `<div class="aviso">🔒 Todavía entrás con tu DNI. <button class="btn" style="margin-top:8px" onclick="mostrar('clave')">Elegir mi PIN</button></div>` : '') +
     avisosVigentes().map(a=>`<div class="aviso">📢 ${esc(a.texto)}</div>`).join('') +
-    avisosVacHtml() + pushHtml() +
+    avisosVacHtml() + avisoEPP() + pushHtml() +
     `<div class="grid">
       <button class="tile big" onclick="mostrar('vacaciones')"><div><div class="t">🏖️ Mis vacaciones</div><div class="s">Ciclo ${esc(v.lbl||'')} · ${esc(v.periodo||'')}</div></div>
         <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:8px"><div><div class="n">${act.restante!=null?esc(act.restante):'—'}</div><div class="s">días para pedir este ciclo</div></div>
@@ -302,6 +303,7 @@ function vInicio(){
       <button class="tile" onclick="mostrar('datos')"><div class="ico">👤</div><div><div class="t">Mis datos</div><div class="s">Ver y pedir cambios</div></div></button>
       ${S.sugOk!==false ? `<button class="tile sug" onclick="mostrar('sugerencias')"><div class="ico" style="font-size:28px">💡</div><div><div class="t">Buzón de sugerencias</div><div class="s">${sugNuevas()?`<b style="color:var(--yellow)">${sugNuevas()} respuesta(s) nueva(s)</b>`:'Ideas para trabajar mejor, más rápido y con menos desperdicio'}</div></div></button>` : ''}
       ${tileMant()}
+      ${tileEPP()}
       ${(e.prestamos||[]).length ? `<button class="tile" onclick="mostrar('prestamos')"><div class="ico">💵</div><div><div class="t">Préstamos</div><div class="s">${pr.length?`Saldo ${money(pr.reduce((t,p)=>t+p.saldo,0))}`:'Sin saldo pendiente'}</div></div></button>` : ''}
     </div>` + (recibosUrl() && S.cfg.recibosTexto ? `<div class="info">🧾 ${esc(S.cfg.recibosTexto)}</div>` : '') + pie();
 }
@@ -963,8 +965,204 @@ if('serviceWorker' in navigator && /^https:/.test(location.protocol)){
 }
 setTimeout(barraInstalar, 1500);
 
+// ================= GUANTES (EPP) + FIRMA =================
+// El empleado pide guantes → el jefe (o su encargado) entrega y marca si devolvió los viejos →
+// el empleado confirma con su PIN y queda la constancia con su firma registrada.
+const EPP = { d:null, abierto:null };
+const EPP_EST = { pendiente:['Pedido','pendiente'], entregado:['Falta que confirmes','pendiente'], recibido:['Recibido','aprobada'], cancelado:['Cancelado','cancelada'] };
+async function cargarEPP(){
+  try{ const r = await rpc('rrhh_emp_epp_datos', { p_token:S.token }); EPP.d = (r && r.ok) ? r : null; }
+  catch(e){ EPP.d = null; }
+}
+const eppPorConfirmar = () => EPP.d ? (EPP.d.mios||[]).filter(x=>x.estado==='entregado') : [];
+const eppPendJefe = () => EPP.d ? (EPP.d.aCargo||[]).filter(x=>x.estado==='pendiente') : [];
+function tileEPP(){
+  if(!EPP.d) return '';
+  const c = eppPorConfirmar().length, j = eppPendJefe().length;
+  return `<button class="tile" onclick="mostrar('epp')"><div class="ico">🧤</div><div><div class="t">Guantes</div><div class="s">${
+    c ? `<b style="color:var(--yellow)">Confirmá ${c} entrega${c>1?'s':''}</b>` : j ? `<b style="color:var(--yellow)">${j} pedido${j>1?'s':''} de tu gente</b>` : 'Pedir guantes nuevos'}</div></div></button>`;
+}
+function avisoEPP(){
+  const c = eppPorConfirmar().length, j = eppPendJefe().length;
+  if(c) return `<div class="aviso">🧤 Te entregaron guantes. Confirmá que los recibiste.<div class="acc"><button class="btn" onclick="mostrar('epp')">Confirmar</button></div></div>`;
+  if(j) return `<div class="aviso">🧤 ${j} persona${j>1?'s':''} de tu equipo pidi${j>1?'eron':'ó'} guantes.<div class="acc"><button class="btn" onclick="mostrar('epp')">Ver pedidos</button></div></div>`;
+  return '';
+}
+const eppFecha = f => f ? esc(fmtFH(f)) : '';
+function eppDetalle(x){
+  const e = x.entrega || {};
+  return `${esc(x.elemento||'Guantes')} · ${esc(x.tipo)} · ${esc(x.motivo)}${x.obs?`<br><span class="muted">${esc(x.obs)}</span>`:''}` +
+    (x.entrega ? `<div class="muted small" style="margin-top:3px">Entregó ${esc(nomTitulo(e.por||''))} el ${eppFecha(e.fecha)} · ${esc(e.cantidad||1)} par${(e.cantidad||1)>1?'es':''} · ${e.devolvio?'devolvió los viejos':'no devolvió los viejos'}</div>` : '') +
+    (x.recepcion ? `<div class="muted small">Confirmaste el ${eppFecha(x.recepcion.fecha)} con tu PIN y tu firma.</div>` : '');
+}
+
+function vEPP(){
+  const d = EPP.d;
+  if(!d){ $('#app').innerHTML = volver() + `<h2>Guantes</h2><div class="card"><p class="muted" style="margin:0">Esta parte todavía no está habilitada. Avisale a RRHH.</p></div>` + pie(); return; }
+  const mios = d.mios||[], acargo = d.aCargo||[], equipo = d.equipo||[];
+  $('#app').innerHTML = volver() + `<h2>🧤 Guantes</h2>` +
+    (!d.firma.tiene ? `<div class="aviso">✍️ <b>Registrá tu firma</b> para poder confirmar las entregas. Se hace una sola vez.<div class="acc"><button class="btn" onclick="mostrar('firma')">Registrar mi firma</button></div></div>` : '') +
+    `<button class="btn" onclick="mostrar('eppPedir')">Pedir guantes</button>
+    <div class="card" style="margin-top:12px"><b>Mis pedidos</b>${mios.length ? mios.map(x=>`
+      <div class="ped"><div class="top"><b>N.º ${esc(x.num)}</b><span class="est ${EPP_EST[x.estado]?EPP_EST[x.estado][1]:''}">${esc(EPP_EST[x.estado]?EPP_EST[x.estado][0]:x.estado)}</span></div>
+        <div class="small" style="margin-top:4px">${eppDetalle(x)}</div>
+        <div class="muted small" style="margin-top:2px">Pedido el ${eppFecha(x.creado)}</div>
+        ${x.estado==='entregado' ? `<div id="rec_${esc(x.id)}" style="margin-top:8px">${EPP.abierto===x.id ? eppFormRecibir(x) : `<button class="btn" style="margin:0" data-recibir="${esc(x.id)}">Confirmar que los recibí</button>`}</div>` : ''}
+        ${x.estado==='pendiente' ? `<button class="btn link" style="width:auto;padding-left:0" data-eppcancel="${esc(x.id)}">Cancelar este pedido</button>` : ''}
+      </div>`).join('') : '<p class="muted" style="margin:8px 0 0">Todavía no pediste guantes.</p>'}</div>` +
+    ((acargo.length || equipo.length) ? `<div class="card"><b>Pedidos de tu gente</b>${acargo.length ? acargo.map(x=>`
+      <div class="ped"><div class="top"><b>${esc(nomTitulo(x.nombre))}</b><span class="est ${EPP_EST[x.estado]?EPP_EST[x.estado][1]:''}">${x.estado==='entregado'?'Esperando que confirme':esc(EPP_EST[x.estado]?EPP_EST[x.estado][0]:x.estado)}</span></div>
+        <div class="small" style="margin-top:4px">${esc(x.tipo)} · ${esc(x.motivo)}${x.obs?` · ${esc(x.obs)}`:''}</div>
+        <div class="muted small">Leg. ${esc(x.legajo)} · ${esc(nomTitulo(x.sector||''))} · pidió el ${eppFecha(x.creado)}</div>
+        ${x.estado==='pendiente' ? `<div id="ent_${esc(x.id)}" style="margin-top:8px">${EPP.abierto==='e'+x.id ? eppFormEntregar(x) : `<button class="btn" style="margin:0" data-entregar="${esc(x.id)}">Entregar</button>`}</div>` : ''}
+      </div>`).join('') : '<p class="muted" style="margin:8px 0 0">No hay pedidos de tu gente.</p>'}</div>` : '') +
+    (equipo.length ? eppDelegadosHtml(equipo, d.delegados||[]) : '') +
+    `<button class="btn sec" onclick="mostrar('firma')">${d.firma.tiene ? 'Ver o cambiar mi firma' : 'Registrar mi firma'}</button>` + pie();
+  document.querySelectorAll('[data-recibir]').forEach(b=>b.onclick = ()=>{ EPP.abierto = b.dataset.recibir; vEPP(); });
+  document.querySelectorAll('[data-entregar]').forEach(b=>b.onclick = ()=>{ EPP.abierto = 'e'+b.dataset.entregar; vEPP(); });
+  document.querySelectorAll('[data-eppcancel]').forEach(b=>b.onclick = async ()=>{
+    if(!confirm('¿Cancelar este pedido de guantes?')) return;
+    try{ const r = await rpc('rrhh_emp_epp_cancelar', { p_token:S.token, p_id:b.dataset.eppcancel }); await cargarEPP(); mostrar('epp', r.ok ? 'Pedido cancelado.' : 'Ese pedido ya no se puede cancelar.'); }catch(e){ alert(msgError(e)); }
+  });
+  bindEppRecibir(); bindEppEntregar(); bindEppDelegados();
+}
+
+function eppFormRecibir(x){
+  const e = x.entrega || {};
+  return `<div style="border:1px solid var(--line);border-radius:12px;padding:12px">
+    <div class="small">Confirmo que recibí <b>${esc(e.cantidad||1)} par${(e.cantidad||1)>1?'es':''} de guantes ${esc(x.tipo)}</b> de manos de ${esc(nomTitulo(e.por||''))}.</div>
+    <label class="f" for="eppPin">Tu PIN</label><input id="eppPin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="El mismo con el que entrás">
+    <button class="btn" id="eppRecOk" data-id="${esc(x.id)}">Confirmar recepción</button>
+    <button class="btn link" id="eppRecNo">Ahora no</button><div class="err" id="eppRecErr"></div>
+    <div class="muted small">Queda registrada la constancia de entrega de EPP con tu firma.</div></div>`;
+}
+function bindEppRecibir(){
+  const ok = $('#eppRecOk'); if(!ok) return;
+  $('#eppRecNo').onclick = ()=>{ EPP.abierto = null; vEPP(); };
+  ok.onclick = async ()=>{
+    const pin = $('#eppPin').value.trim(); if(!pin){ $('#eppRecErr').textContent = 'Poné tu PIN.'; return; }
+    ok.disabled = true; $('#eppRecErr').textContent = '';
+    try{
+      const r = await rpc('rrhh_emp_epp_recibir', { p_token:S.token, p_id:ok.dataset.id, p_pin:pin, p_ua:navigator.userAgent });
+      if(!r.ok){
+        if(r.error==='sin_firma'){ alert('Primero registrá tu firma.'); mostrar('firma'); return; }
+        $('#eppRecErr').textContent = ({ clave:'PIN incorrecto.', bloqueado:'Demasiados intentos. Esperá 15 minutos.', estado:'Esta entrega ya no está para confirmar.' })[r.error] || 'No se pudo confirmar.'; return;
+      }
+      EPP.abierto = null; await cargarEPP(); mostrar('epp', '¡Listo! Quedó registrada la entrega con tu firma.');
+    }catch(e){ $('#eppRecErr').textContent = msgError(e); }
+    finally{ const b = $('#eppRecOk'); if(b) b.disabled = false; }
+  };
+}
+
+function eppFormEntregar(x){
+  return `<div style="border:1px solid var(--line);border-radius:12px;padding:12px">
+    <label class="f">¿Devolvió los guantes viejos?</label>
+    <div class="seg" id="eppDev"><button type="button" data-v="si">Sí</button><button type="button" data-v="no">No</button></div>
+    <label class="f" for="eppCant">Pares entregados</label>
+    <select id="eppCant">${[1,2,3,4].map(n=>`<option value="${n}">${n}</option>`).join('')}</select>
+    <label class="f" for="eppTipoE">Tipo de guante</label>
+    <select id="eppTipoE">${(EPP.d.tipos||[]).map(t=>`<option ${t===x.tipo?'selected':''}>${esc(t)}</option>`).join('')}</select>
+    <label class="f" for="eppNota">Nota (opcional)</label><input id="eppNota" maxlength="300">
+    <button class="btn" id="eppEntOk" data-id="${esc(x.id)}">Confirmar entrega</button>
+    <button class="btn link" id="eppEntNo">Cancelar</button><div class="err" id="eppEntErr"></div>
+    <div class="muted small">${esc(nomTitulo(x.nombre))} va a recibir un aviso para confirmar con su PIN.</div></div>`;
+}
+function bindEppEntregar(){
+  const ok = $('#eppEntOk'); if(!ok) return;
+  let dev = null;
+  document.querySelectorAll('#eppDev button').forEach(b=>b.onclick = ()=>{ dev = b.dataset.v==='si'; document.querySelectorAll('#eppDev button').forEach(x=>x.classList.toggle('on', x===b)); });
+  $('#eppEntNo').onclick = ()=>{ EPP.abierto = null; vEPP(); };
+  ok.onclick = async ()=>{
+    if(dev===null){ $('#eppEntErr').textContent = 'Marcá si devolvió los guantes viejos.'; return; }
+    ok.disabled = true; $('#eppEntErr').textContent = '';
+    try{
+      const r = await rpc('rrhh_emp_epp_entregar', { p_token:S.token, p_id:ok.dataset.id, p_datos:{ devolvio:dev, cantidad:+$('#eppCant').value, tipo:$('#eppTipoE').value, nota:$('#eppNota').value.trim() } });
+      if(!r.ok){ $('#eppEntErr').textContent = ({ estado:'Ese pedido ya se entregó o se canceló.', sin_permiso:'No figurás como responsable de este pedido.', propio:'No podés entregarte a vos mismo.' })[r.error] || 'No se pudo guardar.'; return; }
+      EPP.abierto = null; await cargarEPP(); mostrar('epp', 'Entrega registrada. Falta que la persona confirme.');
+    }catch(e){ $('#eppEntErr').textContent = msgError(e); }
+    finally{ const b = $('#eppEntOk'); if(b) b.disabled = false; }
+  };
+}
+
+function eppDelegadosHtml(equipo, deleg){
+  return `<div class="card"><b>Encargados de entrega</b>
+    <div class="muted small" style="margin:4px 0 8px">Pueden entregar guantes a tu gente en tu lugar y también reciben el aviso. Hasta 5.</div>
+    ${equipo.map(p=>`<label style="display:flex;gap:10px;align-items:center;padding:6px 0;font-size:15px"><input type="checkbox" style="width:auto" data-deleg="${esc(p.pid)}" ${deleg.includes(p.pid)?'checked':''}> ${esc(nomTitulo(p.nombre))} <span class="muted small">${esc(nomTitulo(p.sector||''))}</span></label>`).join('')}
+    <button class="btn sec" id="eppDelOk" style="margin-top:8px">Guardar encargados</button><div class="err" id="eppDelErr"></div></div>`;
+}
+function bindEppDelegados(){
+  const ok = $('#eppDelOk'); if(!ok) return;
+  ok.onclick = async ()=>{
+    const pids = [...document.querySelectorAll('[data-deleg]')].filter(c=>c.checked).map(c=>c.dataset.deleg);
+    if(pids.length>5){ $('#eppDelErr').textContent = 'Elegí hasta 5.'; return; }
+    ok.disabled = true;
+    try{ const r = await rpc('rrhh_emp_epp_delegados', { p_token:S.token, p_pids:pids }); if(!r.ok){ $('#eppDelErr').textContent = 'No se pudo guardar.'; return; }
+      await cargarEPP(); mostrar('epp', 'Encargados guardados.'); }
+    catch(e){ $('#eppDelErr').textContent = msgError(e); } finally{ const b = $('#eppDelOk'); if(b) b.disabled = false; }
+  };
+}
+
+function vEPPPedir(){
+  const d = EPP.d; if(!d){ mostrar('epp'); return; }
+  $('#app').innerHTML = volver('epp') + `<h2>Pedir guantes</h2><div class="card top">
+    <label class="f" for="eppTipo">Tipo de guante</label><select id="eppTipo"><option value="">Elegí…</option>${(d.tipos||[]).map(t=>`<option>${esc(t)}</option>`).join('')}</select>
+    <label class="f" for="eppMot">Motivo</label><select id="eppMot"><option value="">Elegí…</option>${(d.motivos||[]).map(t=>`<option>${esc(t)}</option>`).join('')}</select>
+    <label class="f" for="eppObs">Comentario (opcional)</label><input id="eppObs" maxlength="300" placeholder="Ej.: se rompieron en la mano derecha">
+    <button class="btn" id="eppEnviar">Enviar pedido</button><div class="err" id="eppErr"></div>
+    <div class="info">Le llega un aviso a tu jefe. Cuando te los entregue, confirmás acá con tu PIN.</div></div>` + pie();
+  $('#eppEnviar').onclick = async ()=>{
+    const tipo = $('#eppTipo').value, motivo = $('#eppMot').value;
+    if(!tipo || !motivo){ $('#eppErr').textContent = 'Elegí el tipo de guante y el motivo.'; return; }
+    $('#eppEnviar').disabled = true; $('#eppErr').textContent = '';
+    try{
+      const r = await rpc('rrhh_emp_epp_pedir', { p_token:S.token, p_datos:{ tipo, motivo, obs:$('#eppObs').value.trim() } });
+      if(!r.ok){ $('#eppErr').textContent = ({ abiertos:'Ya tenés pedidos sin terminar. Esperá la entrega.', sin_publicar:'Todavía no hay datos tuyos cargados. Avisale a RRHH.' })[r.error] || 'No se pudo enviar.'; return; }
+      await cargarEPP(); mostrar('epp', 'Pedido enviado. Tu jefe recibió el aviso.');
+    }catch(e){ $('#eppErr').textContent = msgError(e); }
+    finally{ const b = $('#eppEnviar'); if(b) b.disabled = false; }
+  };
+}
+
+// ---------- FIRMA ----------
+async function vFirma(){
+  $('#app').innerHTML = volver('epp') + `<h2>✍️ Mi firma</h2><div class="card top" id="firmaCard"><div class="loading">Cargando…</div></div>` + pie();
+  let actual = null; try{ const r = await rpc('rrhh_emp_firma_ver', { p_token:S.token }); actual = (r && r.ok && r.img) ? r : null; }catch(e){}
+  $('#firmaCard').innerHTML = (actual ? `<div class="small">Tu firma registrada (${esc(fmtFH(actual.fecha))}):</div><img src="${actual.img}" alt="firma" style="width:100%;background:#fff;border-radius:10px;margin:6px 0 12px">
+      <div class="muted small" style="margin-bottom:6px">Si querés cambiarla, dibujala de nuevo abajo.</div>` : `<div class="small" style="margin-bottom:8px">Dibujá tu firma con el dedo, como firmás en papel. Se guarda una sola vez y se usa en las constancias que confirmes.</div>`) +
+    `<canvas id="firmaCv" style="width:100%;height:190px;background:#fff;border-radius:10px;touch-action:none;display:block"></canvas>
+    <button class="btn link" id="firmaBorrar">Borrar y volver a dibujar</button>
+    <label class="f" for="firmaPin">Tu PIN (para confirmar que sos vos)</label><input id="firmaPin" type="password" inputmode="numeric" autocomplete="current-password">
+    <label style="display:flex;gap:10px;align-items:flex-start;font-size:13.5px;margin-top:10px"><input type="checkbox" id="firmaAcepto" style="width:auto;margin-top:3px"> <span>Esta es mi firma. Acepto usarla para confirmar desde Mi Spotsline la recepción de elementos de protección y otras constancias.</span></label>
+    <button class="btn" id="firmaGuardar">Guardar mi firma</button><div class="err" id="firmaErr"></div>`;
+  const cv = $('#firmaCv'), dpr = Math.max(1, Math.min(2, window.devicePixelRatio||1));
+  cv.width = cv.clientWidth * dpr; cv.height = cv.clientHeight * dpr;
+  const g = cv.getContext('2d'); g.scale(dpr, dpr); g.lineWidth = 2.4; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#111';
+  const limpiar = ()=>{ g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); trazos = 0; };
+  let dibujando = false, trazos = 0, ult = null; limpiar();
+  const pos = e => { const r = cv.getBoundingClientRect(); return { x:e.clientX - r.left, y:e.clientY - r.top }; };
+  cv.onpointerdown = e => { dibujando = true; ult = pos(e); cv.setPointerCapture(e.pointerId); e.preventDefault(); };
+  cv.onpointermove = e => { if(!dibujando) return; const p = pos(e); g.beginPath(); g.moveTo(ult.x, ult.y); g.lineTo(p.x, p.y); g.stroke(); ult = p; trazos++; e.preventDefault(); };
+  cv.onpointerup = cv.onpointercancel = () => { dibujando = false; };
+  $('#firmaBorrar').onclick = limpiar;
+  $('#firmaGuardar').onclick = async ()=>{
+    if(trazos < 15){ $('#firmaErr').textContent = 'Dibujá tu firma en el recuadro blanco.'; return; }
+    if(!$('#firmaAcepto').checked){ $('#firmaErr').textContent = 'Marcá que esta es tu firma.'; return; }
+    const pin = $('#firmaPin').value.trim(); if(!pin){ $('#firmaErr').textContent = 'Poné tu PIN.'; return; }
+    // se achica a 600 px de ancho para que pese poco
+    const out = document.createElement('canvas'); const w = 600, h = Math.round(600 * cv.height / cv.width);
+    out.width = w; out.height = h; const o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, w, h); o.drawImage(cv, 0, 0, w, h);
+    $('#firmaGuardar').disabled = true; $('#firmaErr').textContent = '';
+    try{
+      const r = await rpc('rrhh_emp_firma_guardar', { p_token:S.token, p_img:out.toDataURL('image/png'), p_pin:pin, p_ua:navigator.userAgent });
+      if(!r.ok){ $('#firmaErr').textContent = ({ clave:'PIN incorrecto.', bloqueado:'Demasiados intentos. Esperá 15 minutos.', imagen:'La firma no se pudo leer. Probá de nuevo.' })[r.error] || 'No se pudo guardar.'; return; }
+      await cargarEPP(); mostrar('epp', 'Firma registrada.');
+    }catch(e){ $('#firmaErr').textContent = msgError(e); }
+    finally{ const b = $('#firmaGuardar'); if(b) b.disabled = false; }
+  };
+}
+
 // ---- arranque ----
-if(/^#(produccion|escanear)$/.test(location.hash)){ S.vista = location.hash.slice(1); try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){} }
+if(/^#(produccion|escanear|epp)$/.test(location.hash)){ S.vista = location.hash.slice(1); try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){} }
 if(S.token){ tocarActividad(); cargarYMostrar(); } else pantallaLogin();
 </script>
 </body>
