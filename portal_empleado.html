@@ -245,6 +245,7 @@ async function cargarYMostrar(toast){
     await cargarMant();
     await cargarProduccion();
     await cargarEPP();
+    await cargarCumples();
     if(r.debe_cambiar && S.clave){ pantallaClave(true); return; }
     if(!r.empleado){ $('#app').innerHTML = `<div class="card top"><h2>Sin datos</h2><p class="muted">Todavía no hay información tuya publicada. Avisale a RRHH.</p><button class="btn sec" onclick="salir()">Salir</button></div>`; return; }
     await pushEstado();
@@ -275,7 +276,7 @@ function pie(){
 function mostrar(v, toast){
   if(v!=='escanear') pararQR();
   S.vista = v; window.scrollTo(0,0); marcaDeAgua();
-  const V = { inicio:vInicio, vacaciones:vVacaciones, pedirVac:vPedirVac, pedidos:vPedidos, datos:vDatos, pedirDatos:vPedirDatos, prestamos:vPrestamos, tramites:vTramites, sugerencias:vSugerencias, sugerir:vSugerir, mant:vMant, mantPedir:vMantPedir, produccion:vProduccion, escanear:vEscanear, epp:vEPP, eppPedir:vEPPPedir, firma:vFirma, clave:()=>pantallaClave(false) };
+  const V = { inicio:vInicio, vacaciones:vVacaciones, pedirVac:vPedirVac, pedidos:vPedidos, datos:vDatos, pedirDatos:vPedirDatos, prestamos:vPrestamos, tramites:vTramites, sugerencias:vSugerencias, sugerir:vSugerir, mant:vMant, mantPedir:vMantPedir, produccion:vProduccion, escanear:vEscanear, epp:vEPP, eppPedir:vEPPPedir, firma:vFirma, cumples:vCumples, clave:()=>pantallaClave(false) };
   (V[v] || vInicio)();
   if(toast){ const t = document.createElement('div'); t.className = 'card'; t.style.cssText = 'border-color:var(--good);color:var(--good);font-size:14.5px'; t.textContent = toast;
     const w = $('#app'); const h = w.querySelector('.head, .back'); if(h && h.nextSibling) w.insertBefore(t, h.nextSibling); else w.prepend(t); setTimeout(()=>t.remove(), 6000); }
@@ -291,7 +292,7 @@ function vInicio(){
   $('#app').innerHTML = cabecera() +
     (S.data.debe_cambiar ? `<div class="aviso">🔒 Todavía entrás con tu DNI. <button class="btn" style="margin-top:8px" onclick="mostrar('clave')">Elegir mi PIN</button></div>` : '') +
     avisosVigentes().map(a=>`<div class="aviso">📢 ${esc(a.texto)}</div>`).join('') +
-    avisosVacHtml() + avisoEPP() + pushHtml() +
+    avisosVacHtml() + avisoEPP() + cumplesHtml() + pushHtml() +
     `<div class="grid">
       <button class="tile big" onclick="mostrar('vacaciones')"><div><div class="t">🏖️ Mis vacaciones</div><div class="s">Ciclo ${esc(v.lbl||'')} · ${esc(v.periodo||'')}</div></div>
         <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:8px"><div><div class="n">${act.restante!=null?esc(act.restante):'—'}</div><div class="s">días para pedir este ciclo</div></div>
@@ -1161,8 +1162,41 @@ async function vFirma(){
   };
 }
 
+// ================= CUMPLEAÑOS =================
+// Cumpleaños del mes de toda la empresa (solo nombre, día y sector). Hoy: destacado; si es el mío, saludo.
+const CUM = { d:null };
+async function cargarCumples(){
+  try{ const r = await rpc('rrhh_emp_cumples', { p_token:S.token }); CUM.d = (r && r.ok) ? r : null; }catch(e){ CUM.d = null; }
+}
+const cumNom = n => { const [ap, no] = String(n||'').split(','); return nomTitulo(((no||'').trim() + ' ' + (ap||'').trim()).trim() || n); };
+function cumplesHtml(){
+  const d = CUM.d; if(!d || !(d.items||[]).length) return '';
+  const hoy = d.items.filter(x=>x.dia===d.dia), yo = hoy.find(x=>x.yo), otros = hoy.filter(x=>!x.yo);
+  const prox = d.items.filter(x=>x.dia>d.dia).slice(0, 3);
+  let h = '';
+  if(yo) h += `<div class="card" style="border-color:var(--yellow);background:linear-gradient(135deg,rgba(245,196,0,.18),rgba(245,196,0,.04));text-align:center">
+      <div style="font-size:38px;line-height:1">🎂🎉</div><div style="font-size:20px;font-weight:800;margin-top:6px">¡Feliz cumpleaños, ${esc(cumNom(yo.nombre).split(' ')[0])}!</div>
+      <div class="muted" style="margin-top:4px">Que tengas un gran día. Te saluda todo el equipo de Spotsline.</div></div>`;
+  h += `<button class="card" onclick="mostrar('cumples')" style="display:block;width:100%;text-align:left;color:var(--text);font:inherit;cursor:pointer">
+    <div style="display:flex;justify-content:space-between;align-items:center"><b>🎂 Cumpleaños</b><span class="muted small">Ver el mes ›</span></div>
+    ${otros.length ? `<div style="margin-top:6px">Hoy cumple${otros.length>1?'n':''} <b style="color:var(--yellow)">${otros.map(x=>esc(cumNom(x.nombre))).join(', ')}</b> 🎉 ¡Saludalo${otros.length>1?'s':''}!</div>`
+      : `<div class="muted small" style="margin-top:6px">${prox.length ? 'Próximos: ' + prox.map(x=>`${esc(cumNom(x.nombre))} (${x.dia}/${x.mes})`).join(' · ') : 'No hay más cumpleaños este mes.'}</div>`}
+  </button>`;
+  return h;
+}
+function vCumples(){
+  const d = CUM.d, L = (d && d.items) || [];
+  const mes = new Date().toLocaleDateString('es-AR', { month:'long' });
+  $('#app').innerHTML = volver() + `<h2>🎂 Cumpleaños de ${esc(mes)}</h2><div class="card">${L.length ? L.map(x=>`
+    <div class="ped" style="display:flex;gap:12px;align-items:center;${x.dia<d.dia?'opacity:.55':''}">
+      <div style="font:700 18px var(--mono);color:${x.dia===d.dia?'var(--good)':'var(--yellow)'};min-width:58px;text-align:center">${String(x.dia).padStart(2,'0')}/${String(x.mes).padStart(2,'0')}</div>
+      <div><b>${esc(cumNom(x.nombre))}</b>${x.dia===d.dia?' 🎉 <span style="color:var(--good);font-size:13px">¡Hoy!</span>':''}<div class="muted small">${esc(nomTitulo(x.sector||''))}${x.empresa && /^SPL/i.test(x.empresa)?' · SPL':''}</div></div>
+    </div>`).join('') : '<p class="muted" style="margin:0">No hay cumpleaños cargados este mes.</p>'}</div>
+    <div class="info">Se muestra solo el día, nunca el año. Si tu fecha está mal, avisale a RRHH.</div>` + pie();
+}
+
 // ---- arranque ----
-if(/^#(produccion|escanear|epp)$/.test(location.hash)){ S.vista = location.hash.slice(1); try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){} }
+if(/^#(produccion|escanear|epp|cumples)$/.test(location.hash)){ S.vista = location.hash.slice(1); try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){} }
 if(S.token){ tocarActividad(); cargarYMostrar(); } else pantallaLogin();
 </script>
 </body>
